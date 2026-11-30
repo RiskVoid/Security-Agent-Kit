@@ -8,6 +8,9 @@ LAUNCH_DRAFTS.md
 Summary and Gaps.pdf
 docs/research-workspace-plan.md
 docs/PRD/
+# competitive research and working notes, kept locally only
+reports/
+research_notes/
 .claude/settings.local.json
 # your runs (benchmark and smoke-test results can contain model output about your targets)
 evals/results/
