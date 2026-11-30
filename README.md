@@ -32,6 +32,8 @@
   <a href="docs/README.md">Documentation</a>
 </p>
 
+<p align="center"><sub>If the kit is useful to you, a ★ on GitHub helps other testers find it.</sub></p>
+
 > [!WARNING]
 > **For authorised work only.** Use it on systems you own or have written permission to test.
 

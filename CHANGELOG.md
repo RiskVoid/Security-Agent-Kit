@@ -6,6 +6,13 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- The comparison page matches the projects again: PentAGI's row names the tool-call activity log it has
+  shipped since v2.1.0 (an activity log, not a tamper-evident compliance log) and its documented
+  `update.pentagi.com` check, and ARTEX (BaaRai v0.6.0) and sapper-v2 (`7b75e6f`) join the page as
+  pinned-version examples of what unattended graph-and-shell systems do and don't enforce — not as detection
+  rivals, since no head-to-head number exists on a shared range. The README gained a one-line star ask at
+  the top.
+
 ## [0.2.0]
 
 The research loop and the harness engineering behind it. The planner and the worker now work from what the
