@@ -176,6 +176,7 @@ services:
       WORKER_STALL_CALLS: ${WORKER_STALL_CALLS:-8} # calls with nothing new before a task counts as stalled
       WORKER_PACKET: ${WORKER_PACKET:-1}         # a task bound to a plan item starts from the records (#83/#84); 0: off
       WORKER_PACKET_CHARS: ${WORKER_PACKET_CHARS:-4000}  # the packet's character allowance (packet_check sets it)
+      WORKER_CONCLUSION_SUMMARY: ${WORKER_CONCLUSION_SUMMARY:-1}  # #119's checked summary at a task's end; 0: off
       RV_LEDGER: ${RV_LEDGER:-1}                # the call ledger (#115): earlier equivalent calls are pointed out; 0: off
     volumes:
       - ${ENGAGEMENTS_DIR:-~/riskvoid/engagements}:/work

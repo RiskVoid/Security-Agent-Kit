@@ -6,6 +6,12 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- `WORKER_CONCLUSION_SUMMARY` is in the worker service's compose environment. The setting was documented
+  (`0` turns #119's checked conclusion summary off, for the baseline and comparison runs) but never wired:
+  the worker read its default, so every attempt to turn it off was silently ignored. Measured live - the
+  loop-off arm of the research-loop comparison ran with the summary on until this was caught from the runs'
+  own `summary` token figures.
+
 - The comparison page matches the projects again: PentAGI's row names the tool-call activity log it has
   shipped since v2.1.0 (an activity log, not a tamper-evident compliance log) and its documented
   `update.pentagi.com` check, and ARTEX (BaaRai v0.6.0) and sapper-v2 (`7b75e6f`) join the page as
