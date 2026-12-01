@@ -6,6 +6,13 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- `apply_network()` is serialized on a lock, and the fixed 0.3 s pause after stopping the per-engagement
+  resolvers is now a bounded wait until they have exited. The server's startup restore and a scope sync (the
+  console, the CLI, the benchmark runner's engagement reset) could rebuild at the same time after a container
+  restart; the two interleaved rebuilds left one dnsmasq holding the address the other was still binding,
+  which failed the whole sync with `dnsmasq` exit 2 before any model spend - three benchmark arms were lost
+  to exactly that, each on the first sync after a container recreate.
+
 - The comparison page matches the projects again: PentAGI's row names the tool-call activity log it has
   shipped since v2.1.0 (an activity log, not a tamper-evident compliance log) and its documented
   `update.pentagi.com` check, and ARTEX (BaaRai v0.6.0) and sapper-v2 (`7b75e6f`) join the page as
