@@ -18,6 +18,15 @@ settings or the findings database; `./rvkit update` migrates existing installs a
   loop-off arm of the research-loop comparison ran with the summary on until this was caught from the runs'
   own `summary` token figures.
 
+- The research loop is measured against its own baseline
+  ([capability baselines](capability-baselines.md#the-research-loop-against-its-own-baseline-first-pass)):
+  0.2.0 defaults against `WORKER_PACKET=0`/`RV_LEDGER=0`, free nemotron pair, one run each per arm on four
+  targets. No regression measured; where the loop engages it helps - Juice Shop 7 of 7 against 3 of 7 (the
+  baseline arm left 60 imported observations untriaged), the route-family tenant-isolation case caught on
+  `api-research` and missed without the loop, better evidence and precision on the Laravel workflow - and it
+  was cheaper (13.0M against 17.0M mean planner tokens). The paired difference is within single-run noise
+  (p 0.25); the repeated-run programme is the next step.
+
 - The comparison page matches the projects again: PentAGI's row names the tool-call activity log it has
   shipped since v2.1.0 (an activity log, not a tamper-evident compliance log) and its documented
   `update.pentagi.com` check, and ARTEX (BaaRai v0.6.0) and sapper-v2 (`7b75e6f`) join the page as

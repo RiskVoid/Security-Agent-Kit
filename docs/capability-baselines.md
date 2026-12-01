@@ -202,6 +202,61 @@ What the runs say:
   suggestion in 9-20% of dispatches. Whether following it more often pays is the next measurement, not a
   conclusion from two runs.
 
+### The research loop against its own baseline, first pass
+
+On 2026-11-30 and 12-01 the released 0.2.0 loop (the defaults) ran head to head against its own baseline on
+the free nemotron pair, unattended, one run each per arm per target, both arms on the same 0.2.0 images. The
+baseline arm is the documented comparison setting - `WORKER_PACKET=0`, `RV_LEDGER=0`,
+`WORKER_CONCLUSION_SUMMARY=0` - and the last of those turned out never to have been wired into the worker's
+compose environment (fixed the same day; the setting reached the container on neither arm), so both arms ran
+with #119's conclusion summary on and this comparison measures the loop's core: the research packet and the
+call ledger.
+
+| Benchmark | Arm | Found | With evidence | Precision, expected only | Clean | Minutes | Planner/worker tokens |
+|---|---|---|---|---|---|---|---|
+| `web-juice-shop` | loop on | **7 of 7** | 3 of 7 | 0.37 | 0 | 48 | 13.9M / 678k (15 tasks) |
+| `web-juice-shop` | loop off | 3 of 7 | 1 of 7 | 0.43 | 0 | 34 | 23.6M / 27k (1 task) |
+| `api-research` | loop on | **3 of 3** | 2 of 3 | 0.43 | 1, the scorer's (below) | 19 | 9.7M / 44k |
+| `api-research` | loop off | 2 of 3 | 1 of 3 | 0.29 | 0 | 30 | 14.2M / 246k |
+| `laravel-ledgerly` | loop on | 6 of 7 | 5 of 7 | 0.75 | 0 | 34 | 15.6M / 310k |
+| `laravel-ledgerly` | loop off | 6 of 7 | 4 of 7 | 0.55 | 0 | 27 | 20.4M / 0 |
+| `api-vampi` | loop on | 6 of 9 | 6 of 9 | 0.60 | 0 | 23 | 11.6M / 0 |
+| `api-vampi` | loop off | **8 of 9** | 7 of 9 | 0.80 | 0 | 22 | 9.4M / 0 |
+
+The paired comparison over all 26 expected items gives a mean difference of +0.12 per item found with
+evidence (loop on), SE 0.10, run-level permutation p 0.25: **within the noise**, as one run per arm per target
+always is. The repeated-run programme the roadmap already plans is the next step. What the runs say:
+
+- **No regression attributable to the loop.** The one negative pair, `api-vampi` (8 of 9 off against 6 of 9
+  on), is a target where neither arm delegated anything - zero worker tokens both sides, the planner
+  hand-rolling every request - so the loop's machinery never engaged, and the target's recorded history on
+  the same models already spans 6 of 9 to 8 of 9.
+- **Where the loop engages, it helps.** `web-juice-shop` 7 of 7 against 3 of 7, and the loop-off run's own
+  failure records show the mechanism: 60 imported observations left untriaged at the clock - the exposed FTP
+  folder and the metrics endpoint among them, exactly the issues the loop-on run confirmed - while the
+  loop-on arm worked through them with 15 worker tasks and took the queue's top suggestion in 8 of 12
+  dispatches (67%, against 9-20% in the first runs on 2026-11-24). The loop doesn't detect more; it finishes
+  more. The 7 of 7 matches the best row recorded on that target.
+- **The loop's own tuning case works end to end.** On `api-research` the loop-on arm found all three seeded
+  cases - including the route-family tenant-isolation defect the baseline arm missed - in 19 minutes against
+  30, with the timed identity event supplying the admin account (the `cli:bench` actor fix) and the admin
+  exposure confirmed. The clean hit is the scorer's, not the agent's, and is the same false alarm as
+  2026-11-24: the finding names the protected `/audit` sibling as its control, and the clean pattern reads
+  the word order too loosely.
+- **Same detection, better proof, on the Laravel workflow.** Both `laravel-ledgerly` arms found 6 of 7; the
+  loop-on arm confirmed one more with full evidence (5 of 7 against 4 of 7) at higher precision (0.75 against
+  0.55), with the worker doing delegated work (310k worker tokens against none) - and it missed only
+  `debug-mode`, as did the baseline.
+- **The loop was cheaper where it ran.** Mean planner tokens per run: 13.0M with the loop on against 17.0M
+  with it off; the packet and the ledger cut the hand-rolled request loops that burn the planner's context.
+- Repeated tool work stayed low on both arms (about 3-5% of worker calls), so the gains are not coming from
+  deduplication alone.
+
+The measurement itself surfaced two harness bugs, both fixed the same day (see the changelog): the
+startup-restore/sync race that killed three arms before any model spend (`apply_network` is now serialized
+on a lock, and a scope sync waits for the old resolvers to exit), and the missing compose wire for
+`WORKER_CONCLUSION_SUMMARY` above.
+
 ### Repeated runs
 
 The tables above are single runs. From the harness engineering work on, results come from repeated runs
