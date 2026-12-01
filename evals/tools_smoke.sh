@@ -18,7 +18,7 @@ nmap|nmap --version
 naabu|naabu -version 2>&1
 dnsx|dnsx -version 2>&1
 subfinder|subfinder -version 2>&1
-amass|amass -version 2>&1
+amass|timeout 240 amass -version 2>&1 | grep -m1 -E 'v[0-9]+\.[0-9]+'
 katana|katana -version 2>&1
 httpx-toolkit|httpx-toolkit -version 2>&1
 whatweb|whatweb --version

@@ -12,6 +12,11 @@ settings or the findings database; `./rvkit update` migrates existing installs a
   stack kept running the 0.1.0 images for days and nothing showed it, and the first comparison of the
   research loop would have measured the previous release's harness. Each run's provenance now also records
   the running image tags (`provenance.image_tags`).
+- The amass smoke entry is patient: `amass -version` also fetches a fresh libpostal data file when upstream
+  publishes one, and the check's 2000-character output window was closing the pipe mid-download - the version
+  line never arrived and a fresh container failed the check (a fast network could pass it by matching the
+  download's progress bar instead). The entry now waits for a version-shaped line, bounded by `timeout 240`,
+  so the data download can complete first.
 
 - `apply_network()` is serialized on a lock, and the fixed 0.3 s pause after stopping the per-engagement
   resolvers is now a bounded wait until they have exited. The server's startup restore and a scope sync (the
