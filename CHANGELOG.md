@@ -6,6 +6,12 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- `apply_network()` is serialized on a lock, and the fixed 0.3 s pause after stopping the per-engagement
+  resolvers is now a bounded wait until they have exited. The server's startup restore and a scope sync (the
+  console, the CLI, the benchmark runner's engagement reset) could rebuild at the same time after a container
+  restart; the two interleaved rebuilds left one dnsmasq holding the address the other was still binding,
+  which failed the whole sync with `dnsmasq` exit 2 before any model spend - three benchmark arms were lost
+  to exactly that, each on the first sync after a container recreate.
 - `WORKER_CONCLUSION_SUMMARY` is in the worker service's compose environment. The setting was documented
   (`0` turns #119's checked conclusion summary off, for the baseline and comparison runs) but never wired:
   the worker read its default, so every attempt to turn it off was silently ignored. Measured live - the

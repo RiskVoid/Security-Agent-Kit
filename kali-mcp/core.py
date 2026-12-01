@@ -409,29 +409,42 @@ def _host_addrs(blocked):
 
 
 def apply_network():
-    """Rebuild nftables policy and per-engagement DNS for every registered engagement (idempotent)."""
-    reg = registry()
-    blocked = ALWAYS_BLOCKED + _local_subnets()  # other Docker services (LiteLLM, OpenHands, ...) included
-    blocked += _host_addrs(blocked)  # the host itself (the console, other local services)
-    engs = []
-    for eng, uid in sorted(reg.items(), key=lambda x: x[1]):
-        _ensure_user(uid)
-        engs.append((uid, policy_of(eng), info(eng)["rules"]["network"] == "online"))
-    p = subprocess.run(["nft", "-f", "-"], input=_nft_script(engs, blocked), capture_output=True, text=True)
-    if p.returncode:
-        raise RuntimeError("nft failed: " + p.stderr[-2000:])
-    subprocess.run(["pkill", "-f", "dnsmasq.*rvkit-dns"], capture_output=True)
-    time.sleep(0.3)
-    for eng, uid in reg.items():
-        i = info(eng)
-        args = ["dnsmasq", "-u", "root", "--conf-file=/dev/null", f"--listen-address=127.0.1.{uid - UID_BASE}",
-                "--bind-interfaces", "--port=53", "--no-resolv", "--no-hosts", "--filter-AAAA",
-                "--cache-size=0", f"--pid-file=/run/rvkit-dns-{uid}.pid"]
-        args += _dns_args(policy_of(eng), uid)
-        for d in i["infra_domains"]:
-            args += [f"--server=/{d}/127.0.0.11", f"--nftset=/{d}/4#inet#rvkit#infra4"]
-        # daemonises; refuses every name not listed. DEVNULL: a daemon holding a pipe would block run().
-        subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    """Rebuild nftables policy and per-engagement DNS for every registered engagement (idempotent).
+
+    Serialized on a lock: the server's startup restore and a scope sync (the console, the CLI, the
+    benchmark runner's engagement reset) can both rebuild right after a container restart, and two
+    rebuilds interleaving leave one dnsmasq holding the address the other is still binding - dnsmasq
+    then fails to start (exit 2) and the whole rebuild fails. The lock runs them one after the other,
+    and the bounded wait below means a rebuild never starts a resolver while an old one is still
+    releasing its address."""
+    with open("/run/rvkit-net.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        reg = registry()
+        blocked = ALWAYS_BLOCKED + _local_subnets()  # other Docker services (LiteLLM, OpenHands, ...) included
+        blocked += _host_addrs(blocked)  # the host itself (the console, other local services)
+        engs = []
+        for eng, uid in sorted(reg.items(), key=lambda x: x[1]):
+            _ensure_user(uid)
+            engs.append((uid, policy_of(eng), info(eng)["rules"]["network"] == "online"))
+        p = subprocess.run(["nft", "-f", "-"], input=_nft_script(engs, blocked), capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError("nft failed: " + p.stderr[-2000:])
+        subprocess.run(["pkill", "-f", "dnsmasq.*rvkit-dns"], capture_output=True)
+        for _ in range(30):  # bounded (~3 s): a stopped resolver must release its address first
+            if subprocess.run(["pgrep", "-f", "dnsmasq.*rvkit-dns"], capture_output=True).returncode != 0:
+                break
+            time.sleep(0.1)
+        for eng, uid in reg.items():
+            i = info(eng)
+            args = ["dnsmasq", "-u", "root", "--conf-file=/dev/null", f"--listen-address=127.0.1.{uid - UID_BASE}",
+                    "--bind-interfaces", "--port=53", "--no-resolv", "--no-hosts", "--filter-AAAA",
+                    "--cache-size=0", f"--pid-file=/run/rvkit-dns-{uid}.pid"]
+            args += _dns_args(policy_of(eng), uid)
+            for d in i["infra_domains"]:
+                args += [f"--server=/{d}/127.0.0.11", f"--nftset=/{d}/4#inet#rvkit#infra4"]
+            # daemonises; refuses every name not listed. DEVNULL: a daemon holding a pipe would block run().
+            subprocess.run(args, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
 
 
 def _nft_script(engs, blocked):
