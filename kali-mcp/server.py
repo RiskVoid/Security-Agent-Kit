@@ -262,11 +262,33 @@ async def verify(engagement: str, oracle: str, request: dict, marker: str = "", 
     Result: pass (holds and the control is clean), fail, or inconclusive. Each run is saved as a verification record
     (evidence/verify/...json): cite it as evidence and confirm the finding with method=oracle. Requests go through
     the same scope, tier, approval and identity checks as http_request; a write needs an approval (call again with
-    the same marker and approval_id)."""
+    the same marker and approval_id). A record is re-runnable: replay_verification re-runs it against the current
+    build with a fresh canary and the control again."""
     try:
         import oracles
         r = await _thread(oracles.verify, engagement, oracle, request, marker, expect, identities, check, control,
                           approval_id or None, None, task or None, finding, None, samples, min_delay, None, timeout)
+        return r["text"]
+    except ValueError as e:
+        return f"REFUSED: {e}"
+
+
+@mcp.tool()
+async def replay_verification(engagement: str, record: str, approval_id: str = "", task: str = "",
+                              finding: str = "") -> str:
+    """Re-run one recorded verification against the current build - the proof a finding carries, re-executable
+    on demand: at delivery, at a retest, or in front of a client. record: the
+    /work/<engagement>/evidence/verify/... path the verify tool printed. The recorded arguments run again as
+    they were (a fresh canary where the marker was generated, the recorded one where it was explicit - an
+    owner's fixture marker), through the same scope, tier, approval and identity checks, and the negative
+    control runs again. The new run is saved as its own verification record: cite it as evidence the usual
+    way. A write needs its own approval, like the first run (an approval covers one exact request): call
+    again with the same record and the approval_id once approved. A record from before replays existed is
+    refused with that reason."""
+    try:
+        import oracles
+        r = await _thread(oracles.replay, engagement, record, approval_id or None, task or None, finding or "",
+                          None, None)
         return r["text"]
     except ValueError as e:
         return f"REFUSED: {e}"

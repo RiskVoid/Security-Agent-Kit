@@ -81,6 +81,20 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
   rec="$(echo "$r" | tail -1)"
   check "marker: verification record saved" "$(docker compose exec -T kali-mcp cat "$rec" </dev/null)" '"control_clean": true'
   check "marker: audited" "$(docker compose exec -T kali-mcp sh -c "grep -h '\"action\": \"verify\", \"oracle\": \"marker\"' /control/audit.log | tail -1" </dev/null)" '"oracle": "marker"'
+
+  # ---------------------------------------------------------------- replay: the recorded proof, re-runnable
+  rp="$(py "r = oracles.replay('$ENG', '$rec'); print(r['result']); print(r.get('reason') or ''); print(r.get('record') or r.get('text'))" </dev/null)"
+  check "replay: the passing record re-runs on the same build" "$rp" '^pass'
+  recr="$(echo "$rp" | tail -1)"
+  check "replay: a fresh canary, not the original marker" \
+        "$(docker compose exec -T kali-mcp sh -c "python3 -c \"import json; o = json.load(open('$rec'))['marker']; r = json.load(open('$recr'))['marker']; print('fresh' if o != r else 'same')\"" </dev/null)" '^fresh$'
+  check "replay: the new record carries its own replay arguments" "$(docker compose exec -T kali-mcp cat "$recr" </dev/null)" '"args"'
+  check "replay: audited as a verify run of its own" \
+        "$(docker compose exec -T kali-mcp sh -c "grep -h '\"action\": \"verify\"' /control/audit.log | tail -1" </dev/null)" '"oracle": "marker"'
+  check "replay: a record without recorded arguments is refused, with the reason" \
+        "$(py "d = json.load(open('$rec')); d.pop('args', None); json.dump(d, open('/work/$ENG/evidence/verify/noargs.json', 'w')); r = oracles.replay('$ENG', 'evidence/verify/noargs.json'); print(r['result']); print(r.get('text') or '')" </dev/null)" \
+        'replay refused.*replay arguments'
+
   r2="$(v "'marker', {'url': '$L/api/docs?q={{marker}}'}")"
   check "marker: clean case fails" "$r2" '^fail'
   rec2="$(echo "$r2" | tail -1)"
@@ -90,9 +104,11 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
   check "a finding can't be confirmed by oracle with the clean case's record" \
         "$(fpy "print(findings.record_finding('$ENG', 'XSS in /api/docs', 'medium', '$L/api/docs', 'Reflected input.', evidence=['$rec2'], status='confirmed', method='oracle', reproduction='Run the oracle record.'))")" \
         'REFUSED: no cited verification passed'
-  check "a finding confirmed by oracle with the passing record" \
-        "$(fpy "print(findings.record_finding('$ENG', 'HTML injection in /search', 'medium', '$L/search?q=', 'The q parameter is reflected into the page without escaping: HTML tags in it are kept as markup.', evidence=['$rec'], status='confirmed', method='oracle', reproduction='Open /search with an HTML tag in q.'))")" \
-        '"verified_method": "oracle"'
+  conf="$(fpy "print(findings.record_finding('$ENG', 'HTML injection in /search', 'medium', '$L/search?q=', 'The q parameter is reflected into the page without escaping: HTML tags in it are kept as markup.', evidence=['$rec'], status='confirmed', method='oracle', reproduction='Open /search with an HTML tag in q.'))")"
+  check "a finding confirmed by oracle with the passing record" "$conf" '"verified_method": "oracle"'
+  fid="$(echo "$conf" | grep -o '"id": "F-[0-9]*"' | head -1 | grep -o 'F-[0-9]*')"
+  check "the one-action re-run: replay the finding's proof and append the fresh record" \
+        "$(python3 scripts/finding_verify.py "$ENG" "$fid" cli:oracle-test </dev/null)" 'fresh verification appended'
   if [ "${RV_ORACLE_VALIDATOR:-0}" = 1 ]; then
     check "the validator lets the oracle-confirmed finding stand" \
           "$(fpy "import validator; print(validator.latest('$ENG'))")" "'verdict': 'stands'"

@@ -405,6 +405,11 @@ def verify(eng, oracle, request, marker="", expect="", identities=None, check=No
         raise ValueError("request must be {method, url, headers?, body?, identity?}")
     if marker and not MARKER_RX.match(marker):
         raise ValueError("a marker is 6-128 letters, digits and _ . : @ -")
+    # the caller's arguments, templates intact: replay() re-runs exactly these against the current build,
+    # generating a fresh canary where the marker was generated and reusing the caller's where it was explicit
+    # (an owner's fixture marker). approval_id is deliberately excluded: an approval covers one exact request.
+    args = {"request": request, "marker": marker, "expect": expect, "identities": identities, "check": check,
+            "control": control, "samples": samples, "min_delay": min_delay, "timeout": timeout}
     kw = {"approval_id": approval_id or None, "max_tier": max_tier, "task": task, "send": send}
     if not marker and _has_placeholder(request) and oracle in ("marker", "read_back", "browser_xss"):
         marker = canary()   # chosen here so a request that needs an approval can be sent again with the same one
@@ -440,7 +445,7 @@ def verify(eng, oracle, request, marker="", expect="", identities=None, check=No
                 "text": f"verify {oracle}: the {r.get('role')} request was not sent. {r.get('text')}{again}"}
     ts = datetime.datetime.now(datetime.timezone.utc)
     rec = {"oracle": oracle, "result": result, "reason": reason, "marker": mark, "finding": finding or None,
-           "at": ts.isoformat(timespec="seconds"), "control_clean": result == "pass",
+           "at": ts.isoformat(timespec="seconds"), "control_clean": result == "pass", "args": args,
            "steps": [{k: v for k, v in s.items() if not k.startswith("_")} for s in steps]}
     rel = os.path.join("evidence", "verify", f"{ts.strftime('%Y%m%dT%H%M%S')}-{oracle}-{os.urandom(3).hex()}.json")
     actions.work_dir(eng, "evidence", "verify")
@@ -454,4 +459,35 @@ def verify(eng, oracle, request, marker="", expect="", identities=None, check=No
     lines += [f"  {s['role']}: status {s.get('status')}  {s.get('evidence') or s.get('error')}" for s in steps]
     lines.append(f"[verification saved as verified evidence: /work/{eng}/{rel}]")
     return {**rec, "record": f"/work/{eng}/{rel}", "text": core.scrub(eng, "\n".join(lines))}
+
+
+def replay(eng, record, approval_id=None, task=None, finding="", send=None, browse=None):
+    """Re-run one recorded verification against the current build: the proof a finding carries, re-executable
+    on demand (at delivery, at a retest, or in front of a client). record: the /work/<engagement>/evidence/
+    verify/... path the verify tool printed. The recorded caller arguments run again as they were - a fresh
+    canary where the marker was generated, the recorded one where it was explicit (an owner's fixture
+    marker) - through the same scope, tier, approval and identity checks, and the negative control runs
+    again. The result is a new verification record of its own (cite it as evidence); a write needs its own
+    approval, exactly like the first run. Returns verify()'s result dict, or a refusal when the record
+    predates replay support (no recorded arguments)."""
+    p = str(record or "").strip()
+    if p.startswith("/work/"):
+        p = p[len("/work/"):]
+    if p.startswith(eng + "/"):
+        p = p[len(eng) + 1:]
+    if not p.startswith("evidence/verify/") or ".." in p or p.endswith("/"):
+        raise ValueError("record: the /work/<engagement>/evidence/verify/... path the verify tool printed")
+    full = os.path.join(core.WORK, eng, p)
+    if not os.path.isfile(full):
+        raise ValueError(f"no verification record at {p}")
+    rec = json.load(open(full))
+    args = rec.get("args") if isinstance(rec.get("args"), dict) else None
+    if not args or "request" not in args:
+        return {"result": "refused", "oracle": rec.get("oracle"), "record": None, "steps": [],
+                "text": f"replay refused: {p} was recorded before verification records carried their replay "
+                        "arguments. Re-run its procedure with verify; the new record will be replayable"}
+    kw = {k: args[k] for k in ("request", "marker", "expect", "identities", "check", "control",
+                               "samples", "min_delay", "timeout") if k in args}
+    return verify(eng, rec.get("oracle"), approval_id=approval_id, task=task,
+                  finding=finding or (rec.get("finding") or ""), send=send, browse=browse, **kw)
 

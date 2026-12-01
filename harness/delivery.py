@@ -116,6 +116,28 @@ def revoke_exception(eng, actor, exc_id):
     return {"id": int(exc_id), "revoked": True}
 
 
+def _proof_predates(eng, f, build_at):
+    """True when the finding's newest passing verification record predates the build marker: the recorded
+    proof was run against an earlier build and can be re-run with one action. Reads the cited records'
+    own timestamps (a replay appends a fresh record, so this clears itself). No passing record cited is
+    also stale - there is nothing re-runnable on record."""
+    newest = None
+    for p in (f.get("evidence") or []):
+        p = str(p).split(" ")[0]
+        i = p.find("evidence/verify/")
+        if i < 0:
+            continue
+        try:
+            rec = json.load(open(os.path.join(db.engagement_dir(eng), p[i:])))
+        except (OSError, ValueError):
+            continue
+        if rec.get("result") == "pass" and rec.get("control_clean"):
+            at = str(rec.get("at") or "")
+            if at and (newest is None or at > newest):
+                newest = at
+    return newest is None or newest < build_at
+
+
 def readiness(eng, inp=None):
     """Checks a report must pass before delivery. inp: report.collect() output (adds the report's own checks:
     summary, client, candidates, evidence integrity). Returns {"blocking", "excepted", "warnings", "ready"}."""
@@ -154,6 +176,19 @@ def readiness(eng, inp=None):
     if stale:
         checks.append(("coverage-stale", f"{len(stale)} outcome(s) recorded on another build or policy: "
                        f"{', '.join(stale[:15])}"))
+    try:   # a build change also makes a finding's recorded proof stale: the one-action re-run offers itself
+        with db._db(eng) as con:
+            b = con.execute("SELECT value, updated FROM workspace WHERE key='current_build'").fetchone()
+        if b and b["updated"]:
+            old = [f["id"] for f in reported
+                   if f.get("verified_method") == "oracle" and _proof_predates(eng, f, str(b["updated"]))]
+            if old:
+                warnings.append(f"{len(old)} oracle-verified finding(s) carry no passing verification newer than "
+                                f"the current build ({str(b['value'])[:32]}): {', '.join(old[:10])}"
+                                + (" ..." if len(old) > 10 else "")
+                                + ". Re-run each: ./rvkit finding <engagement> <id> verify")
+    except Exception:  # noqa: BLE001  readiness never breaks on one check's plumbing
+        pass
     for f in reported:
         missing = [k for k in REQUIRED_FIELDS if not (f.get(k) or "").strip()]
         if missing:
