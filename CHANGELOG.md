@@ -6,6 +6,20 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- A finding's recorded proof is re-runnable. Every verification record now carries the caller's arguments
+  (templates intact, `{{marker}}` included; the consumed approval deliberately excluded), and
+  `replay_verification` - or `./rvkit finding <eng> <F-id> verify` on the host, which does the whole loop in
+  one action - re-runs one against the current build: a fresh canary where the marker was generated, the
+  recorded one where it was explicit (an owner's fixture marker), the negative control again, through the
+  same scope, tier, approval and identity checks (a write needs its own approval, exactly like the first
+  run). On a pass the fresh record is appended to the finding's evidence through the audited update path.
+  Delivery readiness now warns when an oracle-verified finding's newest passing record predates the current
+  build marker, naming the re-run command - and the re-run clears the warning itself. Lab-verified in
+  `evals/oracle_test.sh`: a passing record replays to a pass on the same build with a fresh canary, its own
+  audit entry and its own record; the one-action CLI path appends it; a record from before replays existed is
+  refused with the reason. This is Phase 1 of closing the "no exploit verification step" gap: the answer to
+  "a working PoC" is a replayable proof with a negative control, deterministic rather than model-judged.
+
 - A benchmark run refuses to start when the running kit images aren't this checkout's version, and
   `./rvkit doctor` now names the running release and fails on a mismatch, listing the stale services and
   the commands to fix them. The containers run baked images, not the checkout: after the 0.2.0 release the

@@ -284,6 +284,18 @@ def main(a):
             r = authz.run(eng, rest[2]); print(r["text"]); return 0
         raise ValueError("usage: authz <eng> list | show <name> | review <name> | approve <name> [--digest D] | "
                          "run <name>")
+    if cmd == "replay":
+        # the proof a finding carries, re-runnable: re-execute one recorded verification against the current
+        # build (a fresh canary where the marker was generated, the negative control again). A write needs
+        # its own approval, like the first run.
+        if len(rest) < 2:
+            raise ValueError("usage: replay <engagement> <record> [--approval-id <id>] [--task <id>] "
+                             "[--finding <F-id>]")
+        ap, task, fnd = _opt(rest, "--approval-id"), _opt(rest, "--task"), _opt(rest, "--finding")
+        import oracles
+        r = oracles.replay(rest[0], rest[1], approval_id=ap, task=task, finding=fnd or "")
+        print(r["text"] if isinstance(r, dict) else str(r))
+        return 0
     if cmd == "appmap":
         import actions
         build, routes = _opt(rest, "--build-url"), _opt(rest, "--routes")

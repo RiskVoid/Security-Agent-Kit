@@ -708,8 +708,13 @@ ops() {
   return $rc
 }
 
-cmd_finding() { # finding <eng> <F-id> key=value...
-  [ $# -ge 3 ] || die "usage: ./rvkit finding <engagement> <F-001> status=confirmed [severity=high] [notes=\"...\"]"
+cmd_finding() { # finding <eng> <F-id> key=value... | verify
+  if [ "${3:-}" = "verify" ]; then
+    [ $# -ge 2 ] || die "usage: ./rvkit finding <engagement> <F-id> verify [--approval-id <id>]"
+    python3 scripts/finding_verify.py "$1" "$2" "$(actor)" "${@:4}"
+    return $?
+  fi
+  [ $# -ge 3 ] || die "usage: ./rvkit finding <engagement> <F-001> status=confirmed [severity=high] [notes=\"...\"]  |  verify"
   local req
   req="$(python3 -c '
 import json, sys
@@ -799,6 +804,8 @@ ${B}Engagements${N}  (also as: rvkit eng <command>)
   task cancel|resume <task-id>  stop a worker task / continue an interrupted one
   audit [eng] [n]               last n audit-log entries
   finding <eng> <F-id> k=v...   change a finding: status=, severity=, notes=, title=, duplicate_of= (audited)
+  finding <eng> <F-id> verify   re-run its recorded proof against the current build (fresh canary + control;
+                                a write asks for its own approval; a pass appends the fresh record)
   report <eng>                  new report revision (.html + .docx + .pdf + .xlsx) with its readiness checks
   report <eng> revisions|approve <R-id>|except <check> <why>|verify|rebuild <R-id>|export [--draft]|sent <R-id> <to> <how>
   close <eng>                   close-out: audit extract + SHA-256 manifest + archive, then halt

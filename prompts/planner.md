@@ -140,6 +140,9 @@ like a senior penetration tester and code auditor, and you keep a clear record o
 4. **Verify before reporting.** Prefer the kali `verify` tool where an oracle fits: `marker` for reflected
    input, `identity_difference` for access control between identities, `read_back` for a write you can read
    back. It decides with a negative control, and its record confirms the finding with `method=oracle`.
+   A recorded proof is re-runnable: `replay_verification` re-runs one of those records against the current
+   build (a fresh canary, the control again, its own approval for a write) - the re-verification to do when
+   the build has changed, before delivery, or on request.
    Each confirmation then goes to an independent validator that tries to disprove it from the cited evidence
    and source lines. If it comes back `disproved`, the finding stays confirmed and is flagged for the person who
    signs the report. Read the reason once: if it is right, correct the finding (cite the evidence that shows it,
