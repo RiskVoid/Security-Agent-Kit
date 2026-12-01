@@ -12,6 +12,8 @@
 
 Benchmarks are evals/benchmarks/<name>.json: a target (code fixture in evals/targets/, or a lab host), the rules
 of engagement, a task, and the expected findings. Each run:
+  0. refuses to start unless the running kit images match this checkout's version (a stale stack measures the
+     wrong harness; each result records the running image tags under provenance.image_tags)
   1. resets engagement bench-<name> and copies the code target to <PROJECTS_DIR>/rv-bench/
   2. starts an OpenHands conversation with the agent profile and an unattended-run preamble
   3. approves intrusive commands automatically, only for lab engagements (isolated practice targets)
@@ -1009,7 +1011,7 @@ def provenance():
             "dirty": bool(out("git", "status", "--porcelain", "--untracked-files=no")),
             "planner_prompt": _sha_file(os.path.join(KIT, "prompts", "planner.md")),
             "local_prompt": _sha_file(os.path.join(KIT, "prompts", "local.md")),
-            "playbooks": pb, "images": images,
+            "playbooks": pb, "images": images, "image_tags": running_image_tags(),
             "semgrep": out("docker", "compose", "exec", "-T", "kali-mcp", "semgrep", "--version"),
             "parser_version": 1}
 
@@ -1138,7 +1140,60 @@ def groups(benchmark=None, label=None, out=print):
         out("no result group with more than one run: ./rvkit bench <name> --repeat 3 [--label NAME]")
 
 
+def kit_version():
+    """The kit version the compose stack is expected to run: RVKIT_VERSION from .env if it pins one, else the
+    compose file's own default, else the VERSION file. This is what `docker compose up -d` would deploy."""
+    if E.get("RVKIT_VERSION"):
+        return E["RVKIT_VERSION"].strip()
+    try:
+        m = re.search(r"\$\{RVKIT_VERSION:-([-.A-Za-z0-9]+)\}", open(os.path.join(KIT, "docker-compose.yml")).read())
+        if m:
+            return m.group(1)
+    except OSError:
+        pass
+    try:
+        return open(os.path.join(KIT, "VERSION")).read().strip()
+    except OSError:
+        return None
+
+
+def running_image_tags():
+    """{kit service: image tag} of the running containers. Services that aren't running are absent (the
+    stack's own checks report those; an absent service must not block a version check)."""
+    out = {}
+    for svc in ("kali-mcp", "worker-mcp", "findings-mcp", "web-mcp", "intel-mcp"):
+        try:
+            r = subprocess.run(["docker", "compose", "ps", svc, "--format", "{{.Image}}"], cwd=KIT,
+                                capture_output=True, text=True)
+        except OSError:
+            return {}
+        img = r.stdout.strip() if r.returncode == 0 else ""
+        if ":" in img:
+            out[svc] = img.rsplit(":", 1)[1]
+    return out
+
+
+def images_current(log):
+    """A run must measure this checkout's harness. The 0.2.0 measurement nearly ran against 0.1.0 images:
+    the stack had been up for days on the previous release and nothing showed it. Refuse to spend on a
+    stack whose kit images aren't the expected version."""
+    want = kit_version()
+    if not want:
+        return True                                   # nowhere to read a version from: don't block
+    stale = {svc: tag for svc, tag in running_image_tags().items() if tag != want}
+    if stale:
+        log(f"  the running kit images are not version {want}: " +
+            ", ".join(f"{svc} on {tag}" for svc, tag in sorted(stale.items())))
+        return False
+    return True
+
+
 def run_one(name, agent, log=print, group=None, budget=None, label=None, mode="open"):
+    if not images_current(log):
+        STOP_SUITE["why"] = ("the running kit images are not this checkout's version - every run would measure "
+                             "the wrong harness. docker compose pull egress-proxy web-mcp findings-mcp "
+                             "intel-mcp worker-mcp kali-mcp, then ./rvkit up (or ./rvkit update)")
+        return None
     b = json.load(open(os.path.join(BENCH, f"{name}.json")))
     if budget is not None:
         b["max_budget_usd"] = min(budget, b.get("max_budget_usd", budget))
