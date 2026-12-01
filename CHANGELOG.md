@@ -6,6 +6,13 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- A benchmark run refuses to start when the running kit images aren't this checkout's version, and
+  `./rvkit doctor` now names the running release and fails on a mismatch, listing the stale services and
+  the commands to fix them. The containers run baked images, not the checkout: after the 0.2.0 release the
+  stack kept running the 0.1.0 images for days and nothing showed it, and the first comparison of the
+  research loop would have measured the previous release's harness. Each run's provenance now also records
+  the running image tags (`provenance.image_tags`).
+
 - `apply_network()` is serialized on a lock, and the fixed 0.3 s pause after stopping the per-engagement
   resolvers is now a bounded wait until they have exited. The server's startup restore and a scope sync (the
   console, the CLI, the benchmark runner's engagement reset) could rebuild at the same time after a container

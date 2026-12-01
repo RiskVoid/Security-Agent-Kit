@@ -313,6 +313,14 @@ kit_exposed() {
     "$PWD" "$(envget PROJECTS_DIR)" "$(envget ENGAGEMENTS_DIR)"
 }
 
+# the version the compose stack should run: RVKIT_VERSION from .env if it pins one, else the compose file's
+# own default - what `docker compose up -d` would deploy. The containers run baked images, not the checkout:
+# a stack started before a release stays on the old images until this says otherwise.
+kit_version() {
+  local v; v="$(envget RVKIT_VERSION)"; [ -n "$v" ] && { echo "$v"; return; }
+  sed -n 's/.*${RVKIT_VERSION:-\([-.A-Za-z0-9]*\)}.*/\1/p' docker-compose.yml | head -1
+}
+
 cmd_doctor() {
   local fails=0 warns=0 v
   pass() { ok "$*"; }
@@ -343,6 +351,18 @@ cmd_doctor() {
   local want="agent-canvas gateway egress-proxy litellm redis searxng web-mcp kali-mcp worker-mcp findings-mcp intel-mcp" running
   running="$(docker compose ps --status running --services 2>/dev/null || true)"
   for v in $want; do echo "$running" | grep -qx "$v" && pass "$v running" || fail "$v not running (./rvkit up; ./rvkit logs $v)"; done
+  v="$(kit_version)"
+  if [ -n "$v" ]; then
+    local stale="" img
+    for svc in egress-proxy web-mcp findings-mcp intel-mcp worker-mcp kali-mcp; do
+      img="$(docker compose ps "$svc" --format '{{.Image}}' 2>/dev/null)"
+      [ -n "$img" ] && [ "${img##*:}" != "$v" ] && stale="$stale $svc(${img##*:})"
+    done
+    if [ -n "$stale" ]; then
+      fail "Kit images not at version $v:$stale - running the previous release (docker compose pull egress-proxy web-mcp findings-mcp intel-mcp worker-mcp kali-mcp, then ./rvkit up; or ./rvkit update)"
+    else pass "Kit images at version $v (the running release)"
+    fi
+  fi
   if docker compose logs --tail 200 agent-canvas 2>/dev/null | grep -q "Can't locate revision"; then
     fail "OpenHands can't read its database (used by a newer OpenHands): set AGENT_CANVAS_TAG in .env to that version"; fi
   curl -s -o /dev/null $LITELLM_URL/health/liveliness && pass "LiteLLM answers" || fail "LiteLLM doesn't answer on 127.0.0.1:$LITELLM_PORT"
