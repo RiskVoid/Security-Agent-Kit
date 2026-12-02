@@ -96,7 +96,8 @@ RUN git clone -q --depth 1 --branch "${NUCLEI_TEMPLATES_TAG}" https://github.com
 RUN apt-get update && apt-get install -y --no-install-recommends acl && rm -rf /var/lib/apt/lists/*
 # Service and directory enumeration for the external-network playbook's step 3 (W8, image <-> tiers): kept in
 # its own layer. The exploitation and brute-force tools stay OUT deliberately (hydra, metasploit, impacket,
-# netexec, responder: no exploit pack yet, by the roadmap's stance); masscan and dirsearch stay
+# netexec, responder: no free console - brute force ships as the brute_force typed action, capped below the
+# lockout threshold, and exploitation as governed packs, #139); masscan and dirsearch stay
 # classified-not-shipped for the same reason - naabu/nmap and ffuf/feroxbuster cover what they do.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       samba snmp ldap-utils enum4linux \

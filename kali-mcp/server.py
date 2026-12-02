@@ -409,6 +409,51 @@ async def race_request(engagement: str, method: str, url: str, n: int = 10, head
 
 
 @mcp.tool()
+@with_rules
+async def exploit_sqlmap(engagement: str, request: dict, technique: str = "dump", table: str = "",
+                         approval_id: str = "", task: str = "", timeout_s: int = 900) -> str:
+    """Demonstrate a found injection's impact with sqlmap, composed from structured arguments (never free-form
+    flags). technique: dump (extract the data - the impact proof a client reads) or os-shell (interactive shell;
+    sqlmap itself refuses databases that cannot execute one, and that refusal is surfaced). request:
+    {url, method?, data?, headers?} with the injectable point marked by '*' (sqlmap's convention). The command
+    runs through the same door as run: scope pre-check, intrusive tier (ONE approval the operator reads, bound
+    to the exact composed command), the engagement's rate, the sandbox, hashed evidence and the audit log.
+    Call again with the same arguments and approval_id once approved."""
+    import actions
+    try:
+        r = await _thread(actions.exploit_sqlmap, engagement, request, technique, table,
+                          approval_id or None, task or None, timeout_s)
+        return r["text"] if isinstance(r, dict) and r.get("text") else json.dumps(r, indent=1)
+    except ValueError as e:
+        return f"REFUSED: {e}"
+
+
+@mcp.tool()
+@with_rules
+async def brute_force(engagement: str, url: str, body: str, fail: str, login: str, wordlist: str,
+                      cap: int = 20, headers: dict | None = None, identity: str = "", approval_id: str = "",
+                      task: str = "", timeout_s: int = 30) -> str:
+    """A governed credential attack against ONE known login, through the same request door as http_request
+    (so a JSON body works, and the engagement's rate, request budget and identity support all apply). The
+    wordlist is truncated to the cap before anything runs, so the attempt count is exact; the cap must sit
+    below the target's lockout threshold when RULES.md states one ('Lockout threshold: N'), and never above
+    the hard default 20 - brute force here is a bounded demonstration of weak credentials, not an offline
+    crack, which is why hydra stays out of the image: this action is the door. ONE approval covers the exact
+    request x the exact truncated list: its text names the target, the login, the cap and the wordlist size.
+    body: the request body template with ^USER^ and ^PASS^; headers: any the endpoint needs (e.g.
+    {'Content-Type': 'application/json'}); fail: a string every wrong-password response contains - the run
+    stops at the first response without it and reports it as a candidate, not a verified password.
+    Call again with the same arguments and approval_id once approved."""
+    import actions
+    try:
+        r = await _thread(actions.brute_force, engagement, url, body, fail, login, wordlist, int(cap),
+                          headers or {}, identity or None, approval_id or None, task or None, timeout_s)
+        return r["text"] if isinstance(r, dict) and r.get("text") else json.dumps(r, indent=1)
+    except ValueError as e:
+        return f"REFUSED: {e}"
+
+
+@mcp.tool()
 async def laravel_map(engagement: str, path: str, build_url: str = "", routes_file: str = "", max_tier: str = "",
                       task: str = "") -> str:
     """Map a Laravel application from its source (RW-012) without running any of it: framework and PHP versions,

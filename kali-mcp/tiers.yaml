@@ -186,6 +186,7 @@ rate_flags:
   katana: {flags: [-rl, -rate-limit]}
   feroxbuster: {flags: [--rate-limit]}
   dirsearch: {flags: [--max-rate]}
+  sqlmap: {flags: [--rate]}
   schemathesis: {flags: [--rate-limit], format: '{}/s', after: run}
   st: {flags: [--rate-limit], format: '{}/s', after: run}
   rv-llm: {flags: [--rate], after: probe}
