@@ -24,6 +24,7 @@ import datetime, hashlib, json, os, re, shutil
 
 import findings_db as db
 import workspace as ws
+import verification
 
 READY_STATES = ("generated", "ready", "approved", "superseded")
 OUTCOMES = ("resolved", "partial", "unresolved")
@@ -195,6 +196,12 @@ def readiness(eng, inp=None):
             checks.append((f"fields:{f['id']}", f"{f['id']} has no {', '.join(missing)}"))
         if f["status"] == "confirmed" and f.get("verified_method") in (None, "", "not stated"):
             checks.append((f"verification:{f['id']}", f"{f['id']} is confirmed without a verification method"))
+        if f["status"] == "confirmed":
+            w = verification.weak_method(f.get("cwe"), f.get("verified_method"))
+            if w:
+                warnings.append(f"{f['id']} ({w['class']}) is confirmed by {w['method']}; its class has a "
+                                f"deterministic oracle ({w['oracle']}) - re-verify with the verify tool for a "
+                                "re-runnable proof")
     try:   # the validator disputes a confirmed finding (validator.py): a person settles it before delivery
         import validator
         for fid, v in validator.disputed(eng, reported).items():

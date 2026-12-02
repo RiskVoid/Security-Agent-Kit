@@ -3,12 +3,69 @@
 kali-mcp's verify tool writes one record per oracle run under evidence/verify/. A finding confirmed with
 method=oracle must cite a record whose oracle passed with a clean control; the report shows the oracle and the
 control of each finding that has one.
+
+The confirmation policy (phase 3 of the replayable proofs): which verification methods can carry a confirmed
+finding of an oracle-covered class to delivery without a flag. A weaker method still delivers - the readiness
+warning (and the confirmation reply) names the oracle that fits the class, so the finding can be re-verified
+into a re-runnable proof instead of shipping on judgment.
 """
 import json, os, re
 
 import findings_db as db
 
-ORACLES = ("marker", "identity_difference", "read_back")
+# every oracle kali-mcp ships. The gate's criterion is a record that passed with a clean control, which all
+# nine produce; the list here once stopped at the first three, so a finding citing a passing browser_xss,
+# persistence, oob_callback, response_diff, timing or rate_limit record was refused at confirmation and the
+# agent fell back to a weaker method in exactly the class that oracle covers.
+ORACLES = ("marker", "identity_difference", "read_back", "browser_xss", "timing", "oob_callback",
+           "response_diff", "persistence", "rate_limit")
+
+# a recorded procedure the kit (re-)ran, negative control included: carries any class to delivery
+DETERMINISTIC = ("oracle", "replay", "retest")
+
+# class -> (the CWEs that name it, the oracle that fits it, the methods that carry it without a flag).
+# Classed by CWE: a finding with no CWE, or one this table doesn't know, is never flagged - we can't
+# classify it, so we don't guess.
+CLASS_POLICY = {
+    "xss": (("79",), "marker (reflection), browser_xss (execution), persistence (stored)", DETERMINISTIC),
+    "injection": (("89", "78", "77", "917", "94", "564", "843"),
+                  "marker, response_diff, read_back, oob_callback (blind)", DETERMINISTIC),
+    "authz": (("639", "862", "863", "284", "668", "732"), "identity_difference",
+              DETERMINISTIC + ("authorization-matrix",)),   # the matrix is kit-run with valid-session controls
+    "ssrf": (("918",), "oob_callback", DETERMINISTIC),
+    "rate-limit": (("307", "770", "799"), "rate_limit", DETERMINISTIC),
+    "race": (("362", "367"), "read_back or response_diff after race_request", DETERMINISTIC),
+}
+
+
+def _cwe_digits(cwe):
+    m = re.search(r"\d+", str(cwe or ""))
+    return (m.group(0).lstrip("0") or None) if m else None
+
+
+def weak_method(cwe, method):
+    """{"class", "oracle", "method"} when a finding of this class rides a verification weaker than the
+    deterministic oracle its class has - the advisory to show at delivery (and in the confirmation reply).
+    None when the class has no oracle to name, or the method carries it."""
+    d = _cwe_digits(cwe)
+    if not d:
+        return None
+    for name, (cwes, oracle, carries) in CLASS_POLICY.items():
+        if d in cwes:
+            return None if (method or "") in carries else \
+                {"class": name, "oracle": oracle, "method": method or "not stated"}
+    return None
+
+
+def method_advisory(cwe, method):
+    """One line for a reply, or None: this class has a deterministic oracle, a weaker method is flagged at
+    delivery readiness, and confirming with the oracle makes the proof re-runnable."""
+    w = weak_method(cwe, method)
+    if not w:
+        return None
+    return (f"this class ({w['class']}) has a deterministic oracle - {w['oracle']}. Confirm with method=oracle "
+            "citing its passing record and the proof becomes re-runnable; a weaker method is flagged at "
+            "delivery readiness")
 
 
 def _path(engagement, e):

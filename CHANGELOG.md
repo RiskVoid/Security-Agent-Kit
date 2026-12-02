@@ -6,6 +6,22 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- The confirmation policy, phase 3 of the replayable proofs - and a gate bug it uncovered. The findings side
+  accepted oracle confirmations citing only the first three oracle records (marker, identity_difference,
+  read_back): a finding citing a passing `browser_xss`, `persistence`, `oob_callback`, `response_diff`,
+  `timing` or `rate_limit` record was refused at confirmation - so the agent fell back to a weaker method in
+  exactly the class that oracle covers (measured live: a passing browser_xss record was refused). The gate's
+  criterion was always "passed with a clean control"; it now accepts what the criterion says.
+- A class policy now shapes delivery. A finding classed by CWE, confirmed on a method weaker than its
+  class's deterministic oracle, is flagged at delivery readiness with the oracle that fits it ("F-012
+  (injection) is confirmed by tool-output; its class has a deterministic oracle (marker, response_diff,
+  read_back, oob_callback) - re-verify with the verify tool for a re-runnable proof"), and the confirmation
+  reply carries the same advisory at the moment of choice, so the planner can confirm with the oracle and get
+  a re-runnable proof instead. A notice, not a refusal: judgment still delivers, with the re-verify command
+  next to it. Classes without an oracle to name, and findings the table can't classify, are never flagged.
+  The baseline from the research-loop comparison's saved runs: 48 of 79 confirmed findings (61%) rode a
+  deterministic method; 31 would have been flagged.
+
 - The client-shareable proof bundle. `./rvkit finding <engagement> <F-id> proof` writes `proof/<F-id>/` from
   the finding's newest passing verification record: `proof.json` (the exact procedure with its token
   placeholder, the pass and control criteria in plain words, the recorded run with its evidence files and

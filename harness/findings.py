@@ -35,7 +35,7 @@ def _ack(row, sent=(), head=("id", "title", "severity", "status", "verified_meth
     get_finding still returns everything."""
     if not isinstance(row, dict):
         return row
-    out = {k: row[k] for k in ("note",) if k in row}
+    out = {k: row[k] for k in ("note", "advisory") if k in row}
     out.update({k: row.get(k) for k in head if k in row})
     for k in sent:
         v = row.get(k)
@@ -202,6 +202,10 @@ def record_finding(engagement: str, title: str, severity: str, asset: str, descr
         title=title, severity=severity, asset=asset, description=description, impact=impact,
         reproduction=reproduction, remediation=remediation, evidence=evidence or [], cvss_vector=cvss_vector,
         cvss_score=cvss_score, cwe=cwe, status=status, source="planner", notes=notes)})
+    if status == "confirmed":
+        adv = verification.method_advisory(cwe, method)
+        if adv:
+            row = {"advisory": adv, **row}
     if note:
         row = {"note": (f"{NOT_CONFIRMED}saved as candidate {row['id']}. {note.rstrip('.')}. Don't record it again: to confirm "
                         f"it, call {_confirm_call(row['id'], method)}."), **row}
@@ -289,6 +293,10 @@ def update_finding(engagement: str, finding_id: str, status: str | None = None, 
         return f"REFUSED: {e}"
     if note:
         row = {"note": note, **row}
+    if status == "confirmed":
+        adv = verification.method_advisory(fields.get("cwe"), method or row.get("verified_method"))
+        if adv:
+            row = {"advisory": adv, **row}
     sent = [k for k, v in fields.items() if v is not None and k != "status"]
     return _out(_ack(_validated(engagement, row) if status == "confirmed" else row, sent))
 
