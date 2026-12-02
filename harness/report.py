@@ -427,6 +427,15 @@ def build(eng, inp=None, out_dir=None):
                     rows=[[c["oracle"].replace("_", " "), f"{c['result']}: {c.get('reason') or ''}",
                            "; ".join(f"{x['role']}: status {x.get('status')}" for x in c["controls"]) or "none"]
                           for c in checks], col_weights=[1.2, 3, 2.4])
+        if (f.get("verified_method") or "") == "oracle":
+            d.h3("Proof (re-runnable)")
+            d.body("This proof can be re-run on demand: a fresh canary, the negative control again, against "
+                   f"the current build, with one approval for a write - ./rvkit finding <engagement> {f['id']} "
+                   "verify.")
+            if os.path.isdir(os.path.join(db.WORK, eng, "proof", f["id"])):
+                d.body(f"A client-shareable bundle is attached at proof/{f['id']}/: the recorded procedure "
+                       "and criteria, the evidence files with their hashes, and - where the oracle needs "
+                       "nothing of the kit - a standalone re-run script.")
         v = valid.get(f["id"])
         if v:
             d.h3("Independent review")
@@ -480,7 +489,9 @@ def build(eng, inp=None, out_dir=None):
         "exec_md": redact(exec_md), "meth_md": redact(meth_md), "concl_md": redact(concl_md),
         "findings": findings, "evidence": ev, "activity": act, "info": info, "period": period,
         "coverage": inp.get("coverage"), "verification": verif, "validation": valid,
-        "status_label": STATUS_LABEL, "fmt_ts": fmt_ts, "n_fp": len(fps), "n_dup": len(dups)})
+        "status_label": STATUS_LABEL, "fmt_ts": fmt_ts, "n_fp": len(fps), "n_dup": len(dups),
+        "proofs": {f["id"]: os.path.isdir(os.path.join(db.WORK, eng, "proof", f["id"]))
+                   for f in findings if (f.get("verified_method") or "") == "oracle"}})
 
     cols = [("ID", 9), ("Severity", 12), ("Finding", 46), ("Asset", 28), ("CWE", 14), ("CVSS", 8),
             ("Status", 14), ("Remediation", 60)]
