@@ -6,6 +6,27 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- The exploit pack, slice A of #139: sqlmap impact flows and lockout-aware brute force, governed.
+  - `exploit_sqlmap` composes the exact sqlmap invocation from structured arguments (never free-form flags)
+    and runs it through the command door: the intrusive-tier ONE approval bound to the exact composed command
+    and the policy revision, the engagement's rate (`--rate` - sqlmap is now in the rate table), the sandbox,
+    evidence hashing and the audit log all apply unchanged. `dump` extracts the data - the impact proof a
+    client reads; `os-shell` composes the same way and sqlmap itself refuses it on databases that cannot
+    execute one (sqlite), surfaced honestly.
+  - `brute_force` is kit-native, through the same request door as `http_request` (JSON bodies work; the
+    engagement's rate, request budget and identity support all apply): the wordlist is truncated to the cap
+    before anything runs, so the attempt count is exact; the cap must sit below the target's lockout
+    threshold when RULES.md states one (new optional `Lockout threshold: N` rule), and never above the hard
+    default 20; ONE approval covers the exact request x the exact truncated list, deterministically, so the
+    binding survives its round-trip; the first response that doesn't look wrong stops the run and is
+    reported as a candidate to confirm, not a verified password. This action is the door: hydra stays out of
+    the image, so credential attacks never run free-form.
+  - Lab-verified, no model (`evals/exploit_test.sh`, 12 checks): sqlmap dumps VAmPI's user table under an
+    approval (the seeded account's row in the evidence, the rate cap applied), the dump's approval refuses to
+    cover the different os-shell command, brute force finds the weak password within the cap and stops there,
+    a password beyond the cap is not tried, caps above the hard default and at-or-above the lockout threshold
+    are refused before anything runs, and the sqlmap approval never covers the brute action.
+
 - The confirmation policy, phase 3 of the replayable proofs - and a gate bug it uncovered. The findings side
   accepted oracle confirmations citing only the first three oracle records (marker, identity_difference,
   read_back): a finding citing a passing `browser_xss`, `persistence`, `oob_callback`, `response_diff`,

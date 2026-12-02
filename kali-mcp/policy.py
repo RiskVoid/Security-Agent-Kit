@@ -16,6 +16,7 @@ SCOPE.md, one entry per line ("#" starts a comment):
 
 RULES.md, "key: value" per line; an unknown key is an error rather than silently ignored:
   Allowed tiers, Max rate, Network, Strict tiers, Worker model   (as before)
+  Lockout threshold: N       failed logins that lock the account: brute force caps below it (brute_force)
   Timezone: Europe/Berlin    used by Window, Dates and Days (default UTC)
   Window: 08:00-18:00        Dates: 2026-11-10 to 2026-11-20      Days: mon-fri
   Max requests: 5000         requests through http_request, whole engagement
@@ -50,7 +51,8 @@ DESTINATIONS = ("local", "colab", "api", "openrouter", "anthropic", "openai", "b
 DEFAULT_RULES = {"tiers": ["passive", "active"], "max_rate": 100, "network": "online", "window": None,
                  "strict": False, "worker": "auto", "timezone": "UTC", "dates": None, "days": None,
                  "max_requests": None, "max_commands": None, "max_parallel": 2, "redirects": "in-scope",
-                 "execution": "standard", "approval_hours": 24, "target_content": False, "stop_conditions": [], "notes": [],
+                 "execution": "standard", "approval_hours": 24, "target_content": False, "lockout": None,
+                 "stop_conditions": [], "notes": [],
                  "client_data": None, "browser_support": [], "out_of_band": False}  # client_data None: any destination
 
 
@@ -369,6 +371,8 @@ def parse_rules(text):
                 r["tiers"] = [t for t in TIERS if t in tiers]
             elif k.startswith("max rate"):
                 r["max_rate"] = _int(v, 1, 100000, "Max rate")
+            elif k.startswith("lockout"):
+                r["lockout"] = _int(v, 2, 10000, "Lockout threshold")
             elif k == "network":
                 if v not in ("online", "offline"):
                     raise ValueError("Network is online or offline")

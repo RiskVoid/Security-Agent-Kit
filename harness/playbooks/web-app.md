@@ -67,7 +67,9 @@ worker steps when the task was shaped.
 - [ ] Reflected/stored XSS: manual probes **[you]**; `dalfox url <url>` is intrusive → approval **[worker]**;
       where a marker can prove it, the `marker` or `browser_xss` oracle decides **[kit]**
 - [ ] SQL injection: the sweep's error-based and boolean probes cover every parameter **[kit]**; what they hit,
-      confirm by hand **[you]**; `sqlmap` is intrusive → approval, `--batch --level 1 --risk 1` **[worker]**
+      confirm by hand **[you]**; the `exploit_sqlmap` action demonstrates the impact (dump the data) under one
+      approval naming the target and the technique **[kit]** - free-form sqlmap stays intrusive → approval
+      **[worker]**
 - [ ] SSRF, path traversal, template injection, open redirect on parameters found in step 1: one class against
       one endpoint per task **[worker]**; blind SSRF proves with the `oob_callback` oracle **[kit]**
 - [ ] CRLF / header injection: `crlfuzz -u <url> -o crlfuzz.txt` **[worker]**
@@ -84,6 +86,10 @@ worker steps when the task was shaped.
 - [ ] If the app logs in through an OAuth2/OIDC provider (the map's `oauth` class): the api-security playbook's
       section 6 applies unchanged - redirect_uri validation, state, PKCE downgrade, code reuse, token
       substitution and refresh rotation **[worker]**, one flow per task
+- [ ] Weak credentials on a known account: the `brute_force` action **[kit]**, never a free-form tool - the
+      wordlist is truncated to the cap before anything runs, the cap sits below `Lockout threshold` when
+      RULES.md states one, and the first response that doesn't look wrong is reported as a candidate to
+      confirm **[you]**, not a password
 
 ## Findings
 - Asset = URL + parameter. Reproduction = exact request (curl) and the response excerpt.

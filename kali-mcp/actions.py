@@ -9,7 +9,7 @@ the level of the action rather than of a shell line.
 
 Raw commands through core.run stay available; Execution: controlled in RULES.md narrows them (see core.run).
 """
-import base64, datetime, hashlib, http.client, json, os, re, socket, ssl, threading, time, urllib.parse
+import base64, datetime, hashlib, http.client, json, os, re, shlex, socket, ssl, threading, time, urllib.parse
 
 import core
 import policy as rvpolicy
@@ -411,6 +411,194 @@ def rate_burst(eng, method, url, headers=None, body="", n=30, cooldown=10.0, app
     return {"n": n, "statuses": [r.get("status") for r in results], "control": control.get("status"),
             "seconds": round(burst_s, 1), "gap": gap, "evidence": rel,
             "text": core.scrub(eng, "\n".join(text))}
+
+
+# ------------------------------------------------------------------ the exploit pack (#139, slice A)
+SQLMAP_TECHNIQUES = ("dump", "os-shell")
+HARD_CAP = 20        # brute force stops here when RULES.md states no lockout threshold, and never above one
+
+
+def _relay(name, door_text, extra=None):
+    """The run door's answer, as an action result: an approval request, a refusal, or the run's output."""
+    text = door_text if isinstance(door_text, str) else str(door_text)
+    if text.startswith("APPROVAL REQUIRED"):
+        text += f". Then call {name} again with the same arguments and approval_id"
+        return {**(extra or {}), "result": "approval", "text": text}
+    return {**(extra or {}), "result": "refused" if text.startswith("REFUSED") else "ran", "text": text}
+
+
+def exploit_sqlmap(eng, request, technique="dump", table="", approval_id=None, task=None, timeout_s=900):
+    """Demonstrate a found injection's impact with sqlmap, composed from structured arguments - never free-form
+    flags. technique: dump (extract the data: the impact proof a client reads) or os-shell (interactive shell;
+    sqlmap itself refuses databases that cannot execute one - sqlite - and that refusal is surfaced here).
+    request: {url, method?, data?, headers?}; mark the injectable point in the url or data with '*' (sqlmap's
+    own convention). Everything the run command door enforces applies unchanged: the scope pre-check, the
+    intrusive tier (ONE approval the operator reads, bound to the exact composed command and the policy
+    revision), the engagement's rate, the sandbox, evidence hashing and the audit log."""
+    if technique not in SQLMAP_TECHNIQUES:
+        return {"result": "refused", "text": f"REFUSED: exploit_sqlmap: technique is one of "
+                                             f"{', '.join(SQLMAP_TECHNIQUES)}"}
+    if not isinstance(request, dict) or not request.get("url"):
+        return {"result": "refused", "text": "REFUSED: exploit_sqlmap: request must be "
+                                             "{url, method?, data?, headers?}"}
+    cmd = ["sqlmap", "-u", str(request["url"]), "--batch", "--flush-session", "--threads=1"]
+    if request.get("method"):
+        cmd += ["--method", str(request["method"]).upper()]
+    if request.get("data"):
+        cmd += ["--data", str(request["data"])]
+    for k, v in (request.get("headers") or {}).items():
+        cmd += ["-H", f"{k}: {v}"]
+    if technique == "dump":
+        cmd += ["--dump"] + (["-T", str(table)] if table else [])
+    else:
+        cmd += ["--os-shell"]
+    line = " ".join(shlex.quote(c) for c in cmd)
+    return _relay("exploit_sqlmap", core.run(line, eng, timeout_s=timeout_s, approval_id=approval_id, task=task))
+
+
+def brute_force(eng, url, body, fail, login, wordlist, cap=HARD_CAP, headers=None, identity=None,
+                approval_id=None, task=None, timeout_s=30):
+    """A governed credential attack: ONE known login against a wordlist truncated to the cap before anything
+    runs, sent through the same request door as http_request - so the URL's scope, the engagement's rate and
+    request budget, identity support and a body of any shape (JSON included) all apply. Nothing runs as a
+    free-form tool: brute force exists here as this capped action, which is why hydra stays out of the image.
+
+    The cap must sit below the target's lockout threshold when RULES.md states one ('Lockout threshold: N'),
+    and never above the hard default (20) - brute force here is a bounded demonstration of weak credentials,
+    not an offline crack. ONE approval covers the exact request x the exact truncated list: its text names
+    the target, the login, the cap and the wordlist size, and the binding is deterministic (the same
+    arguments compose the same action, so the approval survives its round-trip).
+
+    body: the request body template with ^USER^ and ^PASS^ where the values go; headers: any the endpoint
+    needs (e.g. {'Content-Type': 'application/json'}); fail: a string every wrong-password response contains
+    (a wrong password tries the next; the first response without it is a finding to look at, not a password
+    guess - the run stops there); login: the username to attack."""
+    def refuse(msg):
+        core._audit({"engagement": eng, "action": "brute_force", "refused": msg,
+                     **({"task": task} if task else {})})
+        return {"result": "refused", "text": f"REFUSED: brute_force: {msg}"}
+    i = core.info(eng)
+    rules = i["rules"]
+    entry = {"engagement": eng, "action": "brute_force", "login": core.scrub(eng, str(login or "")),
+             "url": core.scrub(eng, str(url or "")), **({"task": task} if task else {})}
+    if i["halted"]:
+        return refuse("engagement is halted")
+    late = rvpolicy.time_refusal(rules)
+    if late:
+        return refuse(late + " (RULES.md)")
+    if "intrusive" not in rules["tiers"]:
+        return refuse("brute force is tier 'intrusive', RULES.md allows only " + str(rules["tiers"]))
+    try:
+        u = urllib.parse.urlsplit(str(url or ""))
+        if not u.hostname or not u.path or u.scheme not in ("http", "https"):
+            raise ValueError
+    except ValueError:
+        return refuse("url must be the login endpoint, http(s)://host/path")
+    if "^USER^" not in str(body or "") or "^PASS^" not in str(body or ""):
+        return refuse("body must carry ^USER^ and ^PASS^ where the values go, e.g. "
+                      "\"username=^USER^&password=^PASS^\"")
+    if not str(fail or "").strip():
+        return refuse("fail must name what every wrong-password response contains")
+    if not str(login or "").strip():
+        return refuse("login: the username to attack (the kit tests one known account, not enumeration)")
+    wl = str(wordlist or "")
+    if not (wl.startswith("/usr/share/seclists") or wl.startswith(f"/work/{eng}/") or wl.startswith("/src/")):
+        return refuse("wordlist: a seclists path (/usr/share/seclists/...), a file in the engagement folder, "
+                      "or in-scope source - never an arbitrary path")
+    try:
+        words = [w.strip() for w in open(wl).read().splitlines() if w.strip()]
+    except OSError:
+        return refuse(f"the wordlist can't be read: {wl}")
+    if not words:
+        return refuse("the wordlist is empty")
+    try:
+        cap = int(cap or HARD_CAP)
+    except (TypeError, ValueError):
+        return refuse("cap is a number")
+    if not 1 <= cap <= HARD_CAP:
+        return refuse(f"the attempt cap is 1 to {HARD_CAP} (got {cap}) - brute force here is a governed, "
+                      "bounded demonstration, not an offline crack")
+    if rules.get("lockout") and cap >= rules["lockout"]:
+        return refuse(f"the cap must sit below the target's lockout threshold ({rules['lockout']} per "
+                      f"RULES.md): at most {rules['lockout'] - 1}")
+    used = words[:cap]
+    try:
+        hdrs = _clean_headers(headers)
+    except ValueError as e:
+        return refuse(str(e))
+    send_hdrs = dict(hdrs)
+    if identity:
+        try:
+            import identities
+            auth = identities.auth_headers(eng, identity, url)
+            send_hdrs = {**{k: v for k, v in hdrs.items() if k.lower() not in {a.lower() for a in auth}}, **auth}
+        except ValueError as e:
+            return refuse(str(e))
+    pol = core.policy_of(eng)
+    why = rvpolicy.check_url(pol, url)
+    if why:
+        return refuse(why)
+    template = str(body).encode()
+    # the binding is deterministic: the same arguments compose the same action (the exact truncated list's
+    # digest rides in the action dict), so the approval survives its round-trip
+    action = {**http_action("POST", url, hdrs, template, identity), "kind": "brute-force",
+              "login": str(login), "cap": len(used), "wordlist_size": len(words),
+              "cap_list": hashlib.sha256("\n".join(used).encode()).hexdigest()[:16]}
+    shown = (f"BRUTE FORCE {len(used)} password attempt(s) as {login!r} against POST {url}: the wordlist "
+             f"{wl} truncated to the cap ({len(used)} of {len(words)}); a wrong password is a response "
+             f"containing {fail!r}; the request budget pays for every attempt; the engagement's own rate "
+             f"({rules['max_rate']}/s) paces them; the run stops at the first password that doesn't look "
+             "wrong.")
+    if not approval_id:
+        a = core.request_approval(eng, action, "intrusive", shown, task)
+        return {"result": "approval", "approval": a["id"], "cap": len(used), "wordlist_size": len(words),
+                "text": f"APPROVAL REQUIRED (intrusive): {shown}\nApproval id: {a['id']}. Ask the user to "
+                        f"review and run on the host:  ./rvkit approve {eng} {a['id']}   Then call "
+                        f"brute_force again with the same arguments and approval_id='{a['id']}'."}
+    err = core.consume_approval(eng, approval_id, action, rules)
+    if err:
+        return refuse(err)
+    for _ in used:
+        if not core.take_budget(eng, "requests", rules.get("max_requests")):
+            return refuse(f"the engagement's request budget cannot cover {len(used)} attempts (Max requests: "
+                          f"{rules['max_requests']})")
+    ip, why = _resolve(pol, u.hostname.lower().rstrip("."), _blocked())
+    if why:
+        return refuse(why)
+    gap = max(0.0, 1.0 / max(1, int(rules.get("max_rate") or 20)))
+    attempts, found, t0 = [], None, time.time()
+    for k, pw in enumerate(used):
+        data = template.replace(b"^USER^", str(login).encode()).replace(b"^PASS^", pw.encode())
+        try:
+            r = _shot(eng, "POST", url, send_hdrs, data, ip, timeout_s, purpose="brute-force")
+            text = (r["body"][:400].decode("utf-8", "replace") if isinstance(r["body"], bytes)
+                    else str(r["body"]))
+            wrong = fail in text
+            attempts.append({"password": pw, "status": r["status"], "wrong_password": wrong})
+            if not wrong:
+                found = pw
+                break
+        except Refused as e:
+            attempts.append({"password": pw, "error": str(e)})
+        if k + 1 < len(used):
+            time.sleep(gap)
+    seconds = round(time.time() - t0, 1)
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%S")
+    rel = f"evidence/brute/{ts}-cap{len(used)}.json"
+    work_dir(eng, "evidence", "brute")
+    full = os.path.join(core.WORK, eng, rel)
+    with open(full, "w") as f:
+        json.dump({"at": ts, "url": core.scrub(eng, url), "login": core.scrub(eng, str(login)),
+                   "cap": len(used), "wordlist_size": len(words), "fail": str(fail), "identity": identity,
+                   "seconds": seconds, "attempts": attempts, "found": found}, f, indent=1)
+    core._audit({**entry, "approval": approval_id, "outputs": {rel: core.sha256_file(full)}})
+    head = (f"brute force against {core.scrub(eng, str(url))} as {core.scrub(eng, str(login))}: "
+            f"{len(attempts)} of {len(words)} password(s) tried (the cap was {len(used)})"
+            + (f", one that doesn't look wrong: {found} - confirm it by hand, it is a candidate, not a "
+               "verified password" if found else ", stopped at the cap"))
+    return {"result": "hit" if found else "cap", "cap": len(used), "wordlist_size": len(words),
+            "tried": len(attempts), "found": found, "evidence": f"/work/{eng}/{rel}",
+            "text": head + "\n[evidence recorded: /work/" + eng + "/" + rel + "]"}
 
 
 def _mask_cookies(headers):
