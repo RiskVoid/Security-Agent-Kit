@@ -153,6 +153,17 @@ def finding_not_reproducible(engagement, actor, id, reason):
     return row, _event("finding-not-reproducible", actor, id, None, row["revision"], reason=reason[:300])
 
 
+@op("proof.export")
+def proof_export(engagement, actor, id):
+    """The client-shareable proof bundle: the recorded procedure, its criteria and evidence, and - where the
+    oracle allows it - a standalone sh+curl re-run script. proof/<F-id>/ in the engagement."""
+    import proofs
+    out = proofs.export(engagement, actor, id)
+    row = db.get(engagement, id)
+    return out, _event("proof-exported", actor, id, None, row["revision"], oracle=out["oracle"],
+                      files=out["files"], standalone=out["standalone"])
+
+
 # ---------------------------------------------------------------- observations (RW-016)
 def _ids(ids):
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.startswith("O-") for i in ids):

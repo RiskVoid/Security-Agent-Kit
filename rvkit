@@ -708,13 +708,26 @@ ops() {
   return $rc
 }
 
-cmd_finding() { # finding <eng> <F-id> key=value... | verify
+cmd_finding() { # finding <eng> <F-id> key=value... | verify | proof
   if [ "${3:-}" = "verify" ]; then
     [ $# -ge 2 ] || die "usage: ./rvkit finding <engagement> <F-id> verify [--approval-id <id>]"
     python3 scripts/finding_verify.py "$1" "$2" "$(actor)" "${@:4}"
     return $?
   fi
-  [ $# -ge 3 ] || die "usage: ./rvkit finding <engagement> <F-001> status=confirmed [severity=high] [notes=\"...\"]  |  verify"
+  if [ "${3:-}" = "proof" ]; then
+    [ $# -ge 2 ] || die "usage: ./rvkit finding <engagement> <F-id> proof"
+    local out; out="$(ops proof.export "{\"engagement\": \"$1\", \"actor\": \"$(actor)\", \"id\": \"$2\"}")" || exit 1
+    printf '%s' "$out" | python3 -c '
+import json, sys
+r = json.loads(sys.stdin.read())["result"]
+print(r["id"] + ": proof bundle written from the " + r["oracle"] + " record (" + r["record"] + ")")
+for f in r["files"]:
+    print("  " + f)
+tail = "yes" if r["standalone"] else "no - " + str(r["why_no_script"])[:120]
+print("  standalone re-run script: " + tail)'
+    return 0
+  fi
+  [ $# -ge 3 ] || die "usage: ./rvkit finding <engagement> <F-001> status=confirmed [severity=high] [notes=\"...\"]  |  verify  |  proof"
   local req
   req="$(python3 -c '
 import json, sys
@@ -806,6 +819,8 @@ ${B}Engagements${N}  (also as: rvkit eng <command>)
   finding <eng> <F-id> k=v...   change a finding: status=, severity=, notes=, title=, duplicate_of= (audited)
   finding <eng> <F-id> verify   re-run its recorded proof against the current build (fresh canary + control;
                                 a write asks for its own approval; a pass appends the fresh record)
+  finding <eng> <F-id> proof    write the client-shareable proof bundle (procedure, criteria, evidence
+                                hashes, and a standalone sh+curl re-run script where the oracle allows)
   report <eng>                  new report revision (.html + .docx + .pdf + .xlsx) with its readiness checks
   report <eng> revisions|approve <R-id>|except <check> <why>|verify|rebuild <R-id>|export [--draft]|sent <R-id> <to> <how>
   close <eng>                   close-out: audit extract + SHA-256 manifest + archive, then halt

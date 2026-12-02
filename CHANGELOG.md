@@ -6,6 +6,20 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- The client-shareable proof bundle. `./rvkit finding <engagement> <F-id> proof` writes `proof/<F-id>/` from
+  the finding's newest passing verification record: `proof.json` (the exact procedure with its token
+  placeholder, the pass and control criteria in plain words, the recorded run with its evidence files and
+  SHA-256 hashes, the kit re-run command, and the authorization context it was generated under), a README
+  with both re-run paths, and - where the oracle needs nothing of the kit and no credential it must not embed
+  (marker, response_diff, read_back with no identity) - a **standalone sh+curl script** that generates a fresh
+  token, sends the probe and the control, and prints `PROOF: PASS` only when the oracle's own criterion
+  holds. Identity-bearing probes and the browser, timing, callback and rate oracles get no script: the README
+  says why instead of shipping one that only looks standalone. The export is audited (`proof-exported`, with
+  the file list), hashed into the close-out manifest like every artefact, and the report's finding cards now
+  carry a "Proof (re-runnable)" section naming the re-run command - and the bundle when one exists. Lab-verified
+  in `evals/oracle_test.sh` (44 checks, no model): the bundle exports, the standalone script re-runs with
+  nothing but sh and curl and passes against the live lab, and the export lands in the audit log.
+
 - A finding's recorded proof is re-runnable. Every verification record now carries the caller's arguments
   (templates intact, `{{marker}}` included; the consumed approval deliberately excluded), and
   `replay_verification` - or `./rvkit finding <eng> <F-id> verify` on the host, which does the whole loop in

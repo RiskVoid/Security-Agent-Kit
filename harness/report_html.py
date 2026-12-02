@@ -613,6 +613,16 @@ def render(c):
                  "<br>".join(f'{e(k["role"])}: status {e(k.get("status"))}'
                              + (f' <span class="m">{e(k.get("evidence"))}</span>' if k.get("evidence") else "")
                              for k in x["controls"]) or "none"] for x in checks]))
+        if (f.get("verified_method") or "") == "oracle":   # the proof a client can see re-run
+            rerun = f'<code>./rvkit finding &lt;engagement&gt; {e(f["id"])} verify</code>'
+            proof_p = ('<div class="sub">Proof (re-runnable)</div><p>This proof can be re-run on demand: a '
+                       'fresh canary, the negative control again, against the current build, with one '
+                       f'approval for a write - {rerun}.</p>')
+            if (c.get("proofs") or {}).get(f["id"]):
+                proof_p += (f'<p>A client-shareable bundle is attached at <code>proof/{e(f["id"])}/</code>: the '
+                            "recorded procedure and criteria, the evidence files with their hashes, and - where "
+                            "the oracle needs nothing of the kit - a standalone re-run script.</p>")
+            parts.append(proof_p)
         v = (c.get("validation") or {}).get(f["id"])
         if v:   # the disprove-only validator's verdict (#45)
             parts.append('<div class="sub">Independent review</div>'

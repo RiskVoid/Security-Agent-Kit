@@ -109,6 +109,21 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
   fid="$(echo "$conf" | grep -o '"id": "F-[0-9]*"' | head -1 | grep -o 'F-[0-9]*')"
   check "the one-action re-run: replay the finding's proof and append the fresh record" \
         "$(python3 scripts/finding_verify.py "$ENG" "$fid" cli:oracle-test </dev/null)" 'fresh verification appended'
+  check "the client-shareable proof bundle exports" "$(./rvkit finding "$ENG" "$fid" proof </dev/null)" \
+        'proof bundle written'
+  check "proof.json: the procedure and its criteria" \
+        "$(docker compose exec -T findings-mcp cat /work/$ENG/proof/$fid/proof.json </dev/null)" '"criterion"'
+  check "proof.json: the kit re-run and the authorization context" \
+        "$(docker compose exec -T findings-mcp cat /work/$ENG/proof/$fid/proof.json </dev/null)" '"kit_rerun"'
+  check "README.md: both re-run paths and the authorization" \
+        "$(docker compose exec -T findings-mcp cat /work/$ENG/proof/$fid/README.md </dev/null)" 'Authorization'
+  check "standalone.sh: generated for the marker oracle, kit-free" \
+        "$(docker compose exec -T findings-mcp cat /work/$ENG/proof/$fid/standalone.sh </dev/null)" 'PROOF: PASS'
+  check "standalone.sh: re-runs with nothing but sh and curl, and passes" \
+        "$(docker compose exec -T kali-mcp sh "/work/$ENG/proof/$fid/standalone.sh" </dev/null)" '^PROOF: PASS'
+  check "the proof export is audited" \
+        "$(docker compose exec -T kali-mcp sh -c "grep -h 'proof-exported' /control/audit.log | tail -1" </dev/null)" \
+        '"files"'
   if [ "${RV_ORACLE_VALIDATOR:-0}" = 1 ]; then
     check "the validator lets the oracle-confirmed finding stand" \
           "$(fpy "import validator; print(validator.latest('$ENG'))")" "'verdict': 'stands'"
@@ -123,6 +138,9 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
   html="$(docker compose exec -T findings-mcp sh -c "cat /work/$ENG/report/*.html" </dev/null)"
   check "the report shows the oracle and its negative control" "$(echo "$html" | python3 -c 'import sys; t = sys.stdin.read().replace("\n", ""); i = t.find("Verification</div>"); print(t[i:i + 1500] if i >= 0 else "")')" \
         'marker.*pass.*control: status 200'
+  check "the report names the re-runnable proof and the client bundle" \
+        "$(echo "$html" | python3 -c 'import sys; t = sys.stdin.read().replace("\n", ""); i = t.find("proof/'"$fid"'/"); print(t[max(0, i - 500):i + 200] if i >= 0 else "no bundle line for " + "'"$fid"'")')" \
+        'Proof \(re-runnable\).*client-shareable'
 
   # ---------------------------------------------------------------- runtime oracles (#43)
   A="'browser_xss', {'url': \"$L/search?q=<script>rvMarker('{{marker}}')</script>\"}"
