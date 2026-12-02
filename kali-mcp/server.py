@@ -431,8 +431,8 @@ async def exploit_sqlmap(engagement: str, request: dict, technique: str = "dump"
 @mcp.tool()
 @with_rules
 async def brute_force(engagement: str, url: str, body: str, fail: str, login: str, wordlist: str,
-                      cap: int = 20, headers: dict | None = None, identity: str = "", approval_id: str = "",
-                      task: str = "", timeout_s: int = 30) -> str:
+                     cap: int = 20, headers: dict | None = None, identity: str = "", approval_id: str = "",
+                     task: str = "", timeout_s: int = 30) -> str:
     """A governed credential attack against ONE known login, through the same request door as http_request
     (so a JSON body works, and the engagement's rate, request budget and identity support all apply). The
     wordlist is truncated to the cap before anything runs, so the attempt count is exact; the cap must sit
@@ -448,6 +448,28 @@ async def brute_force(engagement: str, url: str, body: str, fail: str, login: st
     try:
         r = await _thread(actions.brute_force, engagement, url, body, fail, login, wordlist, int(cap),
                           headers or {}, identity or None, approval_id or None, task or None, timeout_s)
+        return r["text"] if isinstance(r, dict) and r.get("text") else json.dumps(r, indent=1)
+    except ValueError as e:
+        return f"REFUSED: {e}"
+
+
+@mcp.tool()
+@with_rules
+async def exploit_metasploit(engagement: str, module: str, options: dict | None = None,
+                             approval_id: str = "", task: str = "", timeout_s: int = 900) -> str:
+    """Run ONE curated Metasploit module (#139): the allowlist is data in tiers.yaml's metasploit section -
+    a module outside it is refused with the reason, because the pack ships a verified list, not a console.
+    The invocation is composed from the module's contract and runs through the sandbox command door: the
+    intrusive-tier ONE approval names the module, the target and every option; the module runs as the
+    engagement's unprivileged user behind the engagement firewall; the output lands as verified evidence.
+    options: the module's datastore values, e.g. {RHOSTS: '10.250.0.22', RPORT: 21}. RHOSTS must be one host
+    or address. A login module carries the brute_force doctrine: PASS_FILE must be an engagement-folder file
+    of at most the hard cap's lines - the approval covers that exact list.
+    Call again with the same arguments and approval_id once approved."""
+    import actions
+    try:
+        r = await _thread(actions.exploit_metasploit, engagement, module, options or {},
+                          approval_id or None, task or None, timeout_s)
         return r["text"] if isinstance(r, dict) and r.get("text") else json.dumps(r, indent=1)
     except ValueError as e:
         return f"REFUSED: {e}"

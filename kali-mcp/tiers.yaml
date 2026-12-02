@@ -191,6 +191,23 @@ rate_flags:
   st: {flags: [--rate-limit], format: '{}/s', after: run}
   rv-llm: {flags: [--rate], after: probe}
 
+# Curated Metasploit modules (#139, slice B): msfconsole ships as the exploit_metasploit typed action,
+# never as a free-form tool - a module outside this list is refused with the reason, exactly like the
+# unshipped programs above. The contract per module: the options the action composes, and the line its
+# success output carries. A login module carries the brute_force cap doctrine: its PASS_FILE must be an
+# engagement-folder file of at most the hard cap's lines, approved as an exact list.
+metasploit:
+  exploit/unix/ftp/vsftpd_234_backdoor:
+    options: [RHOSTS, RPORT]
+    set: {PAYLOAD: cmd/unix/interact, TARGET: 1}   # target 1 is the backdoor's own 6200 shell, no stager
+    success: 'Command shell session'
+    kind: exploit
+  auxiliary/scanner/ssh/ssh_login:
+    options: [RHOSTS, RPORT, USERNAME, PASS_FILE]
+    success: 'valid'
+    kind: auxiliary
+    login_module: true
+
 # Strict tiers, for engagements whose RULES.md says "Strict tiers: on". By default the lists above go by program
 # name, so a script or a curl POST can send intrusive traffic to in-scope hosts without approval. In strict mode:
 strict:

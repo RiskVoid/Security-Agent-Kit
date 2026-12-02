@@ -11,6 +11,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 #   AI / LLM / MCP: rv-llm (probe library, MCP audit, injection payloads), garak (LLM vulnerability scanner)
 #   code/secrets:   semgrep bandit gitleaks trufflehog joern (rv-joern)
 #   supply chain:   pip-audit trivy syft grype osv-scanner
+#   exploit:        metasploit-framework (curated modules in tiers.yaml; the exploit_metasploit action is
+#                   the only door, never a free console)
 #   sandbox/policy: nftables dnsmasq-base util-linux iproute2 libcap2-bin
 RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 python3-pip python3-venv git curl wget jq ca-certificates unzip \
@@ -95,12 +97,19 @@ RUN git clone -q --depth 1 --branch "${NUCLEI_TEMPLATES_TAG}" https://github.com
 # read-write ACLs on its own folder (kept apart from the big apt layer above so adding it doesn't rebuild that)
 RUN apt-get update && apt-get install -y --no-install-recommends acl && rm -rf /var/lib/apt/lists/*
 # Service and directory enumeration for the external-network playbook's step 3 (W8, image <-> tiers): kept in
-# its own layer. The exploitation and brute-force tools stay OUT deliberately (hydra, metasploit, impacket,
-# netexec, responder: no free console - brute force ships as the brute_force typed action, capped below the
+# its own layer. The exploitation and brute-force tools stay OUT deliberately (hydra, impacket, netexec,
+# responder: no free console - brute force ships as the brute_force typed action, capped below the
 # lockout threshold, and exploitation as governed packs, #139); masscan and dirsearch stay
 # classified-not-shipped for the same reason - naabu/nmap and ffuf/feroxbuster cover what they do.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       samba snmp ldap-utils enum4linux \
+    && rm -rf /var/lib/apt/lists/*
+
+# The exploit pack's curated Metasploit (#139, slice B), its own layer: msfconsole ships ONLY as the
+# exploit_metasploit typed action - the module allowlist is data in tiers.yaml, a module outside it is
+# refused - so the reach arrives governed (per-module approval, the engagement sandbox and firewall) and
+# never as a free-form console. ~1.5 GB: the price of the reach, kept in one layer.
+RUN apt-get update && apt-get install -y --no-install-recommends metasploit-framework \
     && rm -rf /var/lib/apt/lists/*
 # Browser automation for the scope-aware browser tool (RW-010): Playwright drives the system Chromium; no
 # browser download. Its own venv, pinned.
