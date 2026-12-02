@@ -109,6 +109,17 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
   fid="$(echo "$conf" | grep -o '"id": "F-[0-9]*"' | head -1 | grep -o 'F-[0-9]*')"
   check "the one-action re-run: replay the finding's proof and append the fresh record" \
         "$(python3 scripts/finding_verify.py "$ENG" "$fid" cli:oracle-test </dev/null)" 'fresh verification appended'
+
+  # ---------------------------------------------------------------- the confirmation policy (phase 3)
+  weak="$(fpy "print(findings.record_finding('$ENG', 'Blind SQLi on search', 'high', '$L/search', 'Scanner output shows a boolean-based blind injection.', evidence=['$rec'], status='confirmed', method='tool-output', cwe='CWE-89', reproduction='Run sqlmap.'))")"
+  check "a weak-method confirmation carries the advisory that names the class oracle" "$weak" 'deterministic oracle'
+  wid="$(echo "$weak" | grep -o '"id": "F-[0-9]*"' | head -1 | grep -o 'F-[0-9]*')"
+  check "delivery readiness flags the weak-method finding by class and oracle" \
+        "$(fpy "import json, delivery; out = delivery.readiness('$ENG'); print(json.dumps([w for w in out['warnings'] if '$wid' in w and 'deterministic oracle' in w]))")" \
+        'deterministic oracle'
+  check "and the oracle-confirmed finding carries no policy flag" \
+        "$(fpy "import json, delivery; out = delivery.readiness('$ENG'); print(json.dumps([w for w in out['warnings'] if '$fid' in w and 'deterministic oracle' in w]))")" \
+        '^\[\]$'
   check "the client-shareable proof bundle exports" "$(./rvkit finding "$ENG" "$fid" proof </dev/null)" \
         'proof bundle written'
   check "proof.json: the procedure and its criteria" \
@@ -144,7 +155,12 @@ if [ -z "$RV_ORACLE_APPROVAL" ]; then
 
   # ---------------------------------------------------------------- runtime oracles (#43)
   A="'browser_xss', {'url': \"$L/search?q=<script>rvMarker('{{marker}}')</script>\"}"
-  check "browser_xss: the reflected script runs in the browser, control clean" "$(v "$A")" '^pass'
+  BR="$(v "$A")"
+  check "browser_xss: the reflected script runs in the browser, control clean" "$BR" '^pass'
+  recb="$(echo "$BR" | tail -1)"
+  check "the gate honours every oracle: a passing browser_xss record confirms with method=oracle" \
+        "$(fpy "print(findings.record_finding('$ENG', 'XSS execution in browser', 'high', '$L/search', 'Script runs in the sandboxed browser; the control token does not.', evidence=['$recb'], status='confirmed', method='oracle', cwe='CWE-79', reproduction='Run the browser_xss oracle record.'))")" \
+        '"verified_method": "oracle"'
   A="'browser_xss', {'url': \"$L/api/docs?q=<script>rvMarker('{{marker}}')</script>\"}"
   check "browser_xss: a page that doesn't run it fails" "$(v "$A")" '^fail'
   A="'timing', {'url': '$L/api/eta?parcel=1&detail=full'}, control={'url': '$L/api/eta?parcel=1'}, samples=4"
