@@ -7,7 +7,7 @@ so a file that loads here means the same under any YAML parser.
 import json, re
 
 TIERS = ("passive", "active", "intrusive")
-KEYS = {"intrusive", "active", "subcommands", "rate_flags", "strict", "patterns"}
+KEYS = {"intrusive", "active", "subcommands", "rate_flags", "strict", "patterns", "metasploit"}
 
 
 class ConfigError(ValueError):
@@ -106,7 +106,7 @@ def _depth(s):
     return m.count("[") + m.count("{") - m.count("]") - m.count("}")
 
 
-KEY = re.compile(r"([A-Za-z0-9_.+-]+):(?:\s+(.*))?$")
+KEY = re.compile(r"([A-Za-z0-9_.+/-]+):(?:\s+(.*))?$")
 
 
 def parse_yaml(text):
@@ -245,6 +245,26 @@ def build(data, source="tiers.yaml"):
         if fmt.count("{}") != 1:
             raise ConfigError(f"{w}: format must contain {{}} once")
         rate[prog] = {"flags": flags, "format": fmt, "after": spec.get("after")}
+    msf = {}
+    for mod, spec in (data.get("metasploit") or {}).items():
+        w = f"{source}: metasploit.{mod}"
+        if not isinstance(spec, dict) or set(spec) - {"options", "success", "kind", "login_module", "set"}:
+            raise ConfigError(f"{w}: expected {{options, success, kind[, login_module, set]}}")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9/_-]*", str(mod)) or str(mod).count("/") < 1:
+            raise ConfigError(f"{w}: a module path, e.g. exploit/unix/ftp/vsftpd_234_backdoor")
+        opts = spec.get("options")
+        if not isinstance(opts, list) or not opts or not all(re.fullmatch(r"[A-Z][A-Z0-9_]*", o) for o in opts):
+            raise ConfigError(f"{w}: options must be a list of datastore names, e.g. [RHOSTS, RPORT]")
+        fixed = spec.get("set") or {}
+        if not isinstance(fixed, dict) or not all(re.fullmatch(r"[A-Z][A-Z0-9_]*", str(k)) for k in fixed) \
+                or not all(str(v).strip() for v in fixed.values()) \
+                or not all(isinstance(v, (str, int)) for v in fixed.values()):
+            raise ConfigError(f"{w}: set is fixed datastore values, e.g. {{PAYLOAD: cmd/unix/interact}}")
+        if not str(spec.get("success") or "").strip() or spec.get("kind") not in ("exploit", "auxiliary"):
+            raise ConfigError(f"{w}: success is the line a passing run prints; kind is exploit or auxiliary")
+        msf[mod] = {"options": [str(o) for o in opts], "success": str(spec["success"]),
+                   "kind": spec["kind"], "login_module": bool(spec.get("login_module")),
+                   "set": {str(k): str(v) for k, v in fixed.items()}}
     strict = data.get("strict") or {}
     if set(strict) - {"interpreters", "interpreter_tier", "subcommands"}:
         raise ConfigError(f"{source}: strict: unknown keys {sorted(set(strict) - {'interpreters', 'interpreter_tier', 'subcommands'})}")
@@ -253,6 +273,7 @@ def build(data, source="tiers.yaml"):
         "subcommands": _rules(data.get("subcommands"), f"{source}: subcommands"),
         "patterns": _patterns(data.get("patterns"), f"{source}: patterns"),
         "rate_flags": rate,
+        "metasploit": msf,
         "interpreters": set(_names(strict.get("interpreters") or [], f"{source}: strict.interpreters")),
         "interpreter_tier": _tier(strict.get("interpreter_tier", "intrusive"), f"{source}: strict.interpreter_tier"),
         "strict_subcommands": _rules(strict.get("subcommands"), f"{source}: strict.subcommands"),

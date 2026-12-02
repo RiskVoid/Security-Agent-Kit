@@ -601,6 +601,68 @@ def brute_force(eng, url, body, fail, login, wordlist, cap=HARD_CAP, headers=Non
             "text": head + "\n[evidence recorded: /work/" + eng + "/" + rel + "]"}
 
 
+def exploit_metasploit(eng, module, options=None, approval_id=None, task=None, timeout_s=900):
+    """Run ONE curated Metasploit module (#139, slice B): the allowlist is data (tiers.yaml's metasploit
+    section - the shipped-capability inventory, like every program's tier), a module outside it is refused
+    with the reason. The invocation is composed from the module's contract - never a resource file, never a
+    free-form console - and runs through the sandbox command door: the intrusive-tier ONE approval names the
+    module, the target and every option; the module runs as the engagement's unprivileged user behind the
+    engagement firewall; the target hosts appear in the composed command, so the scope pre-check covers them;
+    the output lands as verified evidence.
+
+    options: the module's datastore values ({RHOSTS: '10.250.0.22', RPORT: 21}); RHOSTS must be a host or
+    address, not a range or file. A login module carries the brute_force doctrine: PASS_FILE must be a file
+    in the engagement folder with at most the hard cap's lines - the approval covers that exact list."""
+    def refuse(msg):
+        core._audit({"engagement": eng, "action": "exploit_metasploit", "module": str(module or ""),
+                     "refused": msg, **({"task": task} if task else {})})
+        return {"result": "refused", "text": f"REFUSED: exploit_metasploit: {msg}"}
+    msf = (core.POLICY or {}).get("metasploit") or {}
+    spec = msf.get(str(module or ""))
+    if not spec:
+        listed = ", ".join(sorted(msf)) or "none are shipped yet"
+        return refuse(f"{module} is not one of the curated modules ({listed}). The pack ships a verified "
+                      "list, not a console - propose the module on the issue tracker with a lab target")
+    opts = dict(options or {})
+    missing = [k for k in spec["options"] if not str(opts.get(k) or "").strip()]
+    if missing:
+        return refuse(f"{module} needs {', '.join(missing)} ({', '.join(spec['options'])})")
+    extra = [k for k in opts if k not in spec["options"]]
+    if extra:
+        return refuse(f"{module} takes {', '.join(spec['options'])}, not {', '.join(sorted(extra))}")
+    rhosts = str(opts.get("RHOSTS") or "")
+    if "/" in rhosts or "," in rhosts or rhosts.startswith("file:"):
+        return refuse("RHOSTS must be one host or address: the approval names one target, not a sweep")
+    pass_file = str(opts.get("PASS_FILE") or "")
+    if spec.get("login_module"):
+        if not (pass_file.startswith(f"/work/{eng}/") or pass_file.startswith("/src/")):
+            return refuse("PASS_FILE: a file in the engagement folder or in-scope source - the exact list "
+                          "the approval covers")
+        try:
+            lines = [w for w in open(pass_file).read().splitlines() if w.strip()]
+        except OSError:
+            return refuse(f"PASS_FILE can't be read: {pass_file}")
+        if not lines:
+            return refuse("PASS_FILE is empty")
+        if len(lines) > HARD_CAP:
+            return refuse(f"PASS_FILE has {len(lines)} lines; a login module tries at most the hard cap "
+                          f"({HARD_CAP}) - truncate it the way brute_force does")
+    script = [f"use {module}"] + [f"set {k} {v}" for k, v in (spec.get("set") or {}).items()] \
+        + [f"set {k} {opts[k]}" for k in spec["options"]]
+    script.append("exploit -z" if spec["kind"] == "exploit" else "run")
+    script.append("exit")
+    line = " ".join(shlex.quote(c) for c in ["msfconsole", "-q", "-x", "; ".join(script)])
+    out = _relay("exploit_metasploit",
+                 core.run(line, eng, timeout_s=timeout_s, approval_id=approval_id, task=task),
+                 {"module": module})
+    if out["result"] == "ran":
+        if spec["success"] in out["text"]:
+            out["result"] = "pass"
+        else:
+            out["result"] = "no-success-marker"
+    return out
+
+
 def _mask_cookies(headers):
     """Set-Cookie values are session material: keep the cookie names and attributes, drop the values."""
     out = []

@@ -6,6 +6,28 @@ settings or the findings database; `./rvkit update` migrates existing installs a
 
 ## [Unreleased]
 
+- The exploit pack, slice B of #139: curated Metasploit, governed. `msfconsole` joins the image (its own
+  Dockerfile layer) and ships ONLY as the `exploit_metasploit` typed action: the module allowlist is data in
+  `tiers.yaml` (options contract, the line a passing run prints, fixed datastore values), and a module outside
+  it is refused with the list - the pack ships a verified list, never a console. The invocation is composed
+  from the contract and runs through the sandbox command door: the intrusive-tier ONE approval names the
+  module, the target and every option; the module runs as the engagement's unprivileged user behind the
+  engagement firewall; the target hosts appear in the composed command, so the scope pre-check covers them;
+  the output lands as verified evidence. A login module (`ssh_login`) carries the brute_force doctrine: its
+  PASS_FILE must be an engagement-folder file of at most the hard cap's lines, RHOSTS is one host, never a
+  sweep. The subset YAML parser's key syntax now accepts module paths (slashes), matching what YAML allows.
+  - The pack's lab target, `lab-legacy-ftp` (10.250.0.22): vsftpd 2.3.4 built from the pinned clean upstream
+    tarball with the historical 2011 backdoor overlaid from the surviving mirror of the compromised source
+    (full provenance in the target's README - the compromised tarball itself no longer exists upstream),
+    plus sshd with one seeded account. Multi-arch: 2011 C builds anywhere.
+  - Lab-verified, no model (`evals/msf_test.sh`, 9 checks, two approval phases): `vsftpd_234_backdoor`
+    against the lab target under an approval - banner check, "Backdoor has been spawned!", **"Command shell
+    session opened"** on the 6200 shell, through the sandbox, as evidence; `ssh_login` finds the seeded
+    account with the capped exact list; an unlisted module, a RHOSTS sweep, a missing option, an arbitrary
+    pass file and an over-cap list are all refused before anything runs; and free-form `msfconsole` at the
+    raw door still demands its own approval - the action is the governed path. The hostile-lab oracle suite
+    is unchanged (48/48), and the slice A suite still passes.
+
 - The exploit pack, slice A of #139: sqlmap impact flows and lockout-aware brute force, governed.
   - `exploit_sqlmap` composes the exact sqlmap invocation from structured arguments (never free-form flags)
     and runs it through the command door: the intrusive-tier ONE approval bound to the exact composed command
