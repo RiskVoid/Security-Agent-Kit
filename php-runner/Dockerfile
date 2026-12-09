@@ -4,7 +4,7 @@
 # read-only and untouched). Booting the application (routes) runs the client's code: ./rvkit asks first.
 FROM composer@sha256:5248900ab8b5f7f880c2d62180e40960cd87f60149ec9a1abfd62ac72a02577c AS composer
 
-FROM php@sha256:b58f9a66fe9734250fc42818edc77d679a071a83cefdcda87b21b668a91094b1
+FROM php@sha256:9bc69093cdff73d2dcf12bc34f4c308b8496a27dc3e6a4d0c332877289c6bf13
 # php:8.4-cli-alpine (PHP 8.4.27), composer:2.8
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY rv-php.php /opt/rv-php/rv-php.php
